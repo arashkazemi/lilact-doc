@@ -1,0 +1,45 @@
+{
+  "name": "lilact-doc",
+  "version": "0.1.0",
+  "description": "Documentation sites from your code and Markdown files, without any configuration. With templates in JSX, live examples, formulas, and a search that works on phones.",
+  "type": "module",
+  "license": "BSD-2-Clause",
+  "author": "Arash Kazemi <contact.arash.kazemi@gmail.com>",
+  "repository": "github:arashkazemi/lilact-doc",
+  "homepage": "https://lilact.dev",
+  "keywords": ["documentation", "docs", "generator", "typedoc", "jsdoc", "tsdoc", "api", "markdown", "katex", "math", "jsx", "templates", "static-site", "react", "lilact", "search", "pwa", "typescript"],
+  "bin": {
+    "lilact-doc": "bin/lilact-doc.js"
+  },
+  "main": "src/index.js",
+  "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./node": {
+      "types": "./types/node.d.ts",
+      "default": "./src/node.js"
+    },
+    "./theme/*": "./theme/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["bin", "src", "theme", "types", "CHANGES.md", "LICENSE.txt"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:browser": "node test/browser.mjs",
+    "docs": "node bin/lilact-doc.js"
+  },
+  "dependencies": {
+    "katex": "^0.19.4",
+    "lilact": "^1.4.9"
+  },
+  "devDependencies": {
+    "commonmark-spec": "^0.31.2",
+    "playwright": "^1.63.0"
+  }
+}

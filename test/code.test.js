@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readDoc, search, searchItems } from "../src/index.js";
+
+const read = (files, options) => {
+	files = typeof files === "string" ? { "a.tsx": files } : files;
+	return readDoc({ entries: [Object.keys(files)[0]], resolver: x => files[x], name: "my-package", ...options });
+};
+const only = (...x) => read(...x).modules[0].entries[0];
+
+test("the kinds", () => {
+	const doc = read(`
+		export const Box = ({ size }) => <b>{size}</b>;
+		export function useBox() {}
+		export const join = (a, b) => a + b;
+		export class Store { close() {} }
+		export type Size = 1 | 2;
+		export const LIMIT = 3;
+	`);
+	assert.deepEqual(doc.modules[0].entries.map(x => [x.name, x.kind]), [["Box", "component"], ["useBox", "hook"], ["join", "function"], ["Store", "class"], ["LIMIT", "constant"], ["Size", "type"]]);
+	assert.equal(doc.find("Store.close").href, "api/my-package.html#Store.close");
+});
+
+test("the order", () => {
+	const code = "export type B = 1; export function c() {} export type A = 1;";
+	const names = sort => read(code, { sort }).modules[0].entries.map(x => x.name).join("");
+	assert.deepEqual([names(), names("name"), names(["source-order"])], ["cBA", "ABc", "BcA"]);
+});
+
+test("props from the types and from the comments", () => {
+	const typed = only(`
+		interface Base { /** Another class. */ className?: string }
+		interface Props extends Base { /** How large it is. */ size?: number }
+		/** A box. */
+		export function Box({ size = 2 }: Props) { return <b/>; }
+	`);
+	assert.equal(typed.summary, "A box.");
+	assert.deepEqual(typed.signatures[0].params[0].members.map(x => [x.name, x.type, x.default, x.description]), [["size", "number", "2", "How large it is."], ["className", "string", undefined, "Another class."]]);
+
+	const plain = only(`
+		/**
+		 * @param {object} props
+		 * @param {number} props.size - How large it is.
+		 */
+		export const Box = memo(({ size }) => <b/>);
+	`);
+	assert.equal(plain.kind, "component");
+	assert.deepEqual(plain.signatures[0].params[0].members.map(x => [x.name, x.type, x.description]), [["size", "number", "How large it is."]]);
+});
+
+test("overloads, examples and tags", () => {
+	const x = only(`
+		/**
+		 * Joins them.
+		 * @param a - The first one.
+		 * @returns {string} Both.
+		 * @example
+		 * join(1, 2)
+		 * @deprecated Use \`plus\`.
+		 * @category Texts
+		 */
+		export function join(a: string): string;
+		export function join(a: number): number;
+		export function join(a: any) { return a; }
+	`);
+	assert.equal(x.signatures.length, 2);
+	assert.equal(x.examples[0].code, "join(1, 2)");
+	assert.equal(x.deprecated, "Use `plus`.");
+	assert.equal(x.category, "Texts");
+});
+
+test("files that lead to others", () => {
+	const doc = read({
+		"index.ts": "export * from './Box.js'; export { a as b } from './a'; export { c } from 'my-package/c'; export { x } from 'another';",
+		"Box.tsx": "export const Box = () => <b/>;",
+		"a/index.ts": "/** A. */ export const a = 1; export const hidden = 2;",
+		"c.js": "export const c = 1; /** @internal */ export const d = 1;",
+	});
+	assert.deepEqual(doc.modules.flatMap(x => x.entries.map(y => `${x.name}.${y.name}`)), ["Box.Box", "a.b", "c.c"]);
+	assert.deepEqual(doc.warnings, []);
+});
+
+test("the description of a module", () => {
+	const doc = read({
+		"a.tsx": "/*\n\tMIT License\n\tCopyright (c) 2026\n*/\n\n/**\n * About `Box`.\n *\n * ## More\n */\n\nimport x from \"y\";\n\n/** A box. */\nexport const Box = () => <b/>;",
+		"a.md": "It is beside the file.",
+	});
+	const [module] = doc.modules;
+	assert.equal(module.text, "About `Box`.\n\n## More");
+	assert.equal(module.guide.blocks[0].text, "It is beside the file.");
+	assert.equal(module.entries[0].text, "A box.");
+});
+
+test("code that can't be read is told, and the rest is documented", () => {
+	const doc = read({ "a.ts": "export * from './b'; export const a = 1;", "b.ts": "export const = ;" });
+	assert.equal(doc.modules[0].entries[0].name, "a");
+	assert.match(doc.warnings[0], /^b\.ts, line 1: /);
+});
+
+test("the search", () => {
+	const doc = read({
+		"a.tsx": "/** Runs an effect. */ export function useEffect() {} export function useState() {} /** Keeps {@link useState} away. */ export function memo() {}",
+		"R.md": "# Hi\n\nWelcome.\n\n## Hot reload\n\nThe state is kept.",
+	}, { readme: "R.md" });
+	const items = searchItems(doc);
+	const find = (...x) => search(items, ...x)[0]?.n;
+	assert.deepEqual([find("useeffect"), find("uE"), find("usestaet"), find("hot rel"), find("state", "guide"), find("nothing-like-it")], ["useEffect", "useEffect", "useState", "Hot reload", "Hot reload", undefined]);
+	assert.equal(items.find(x => x.n === "memo").s, "Keeps useState away.");
+});
+
+test("links to names, but not inside a code", () => {
+	const doc = read("export const Box = () => <b/>;");
+	const text = "{@link Box} [[Box|a box]] `{@link Box}` ``a ` [[Box]]``\n\n```\n{@link Box}\n```\n\n{@link Box}";
+	const [first, code, last] = doc.parse(text).blocks;
+	assert.equal(first.text, "[`Box`](name:Box) [a box](name:Box) `{@link Box}` ``a ` [[Box]]``");
+	assert.equal(code.text.trim(), "{@link Box}");
+	assert.equal(last.text, "[`Box`](name:Box)");
+});

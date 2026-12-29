@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { ejectTemplate, findProject, makeSite, serve, watch, writeSite } from "../src/node.js";
+
+const HELP = `
+Makes a documentation site from the code and the Markdown files of a project.
+
+  npx lilact-doc [folder]             writes the site into the folder "site"
+  npx lilact-doc --watch              shows it in the browser, and follows every change
+  npx lilact-doc --eject <template>   copies a template into "doc-theme", to change it
+
+Nothing has to be configured. These are for what should be different, and can also be in lilact-doc.json:
+
+  --out <folder>          where the site is written (site)
+  --name <text>           the name of the project
+  --entryPoints <file>    a file that others import. It can be given several times
+  --readme <file>         the first page, or "none"
+  --pages <file>          a Markdown file, a folder or a pattern. It can be given several times
+  --exclude <pattern>     what is left out. It can be given several times
+  --theme <folder>        your own templates and style (doc-theme)
+  --icon <file>           an SVG
+  --config <file>         another file with the options
+  --port <number>         for --watch (4400)
+
+  --no-code, --no-math, --no-search, --no-pwa, --no-live      leave a part out
+`;
+
+const string = { type: "string" }, list = { type: "string", multiple: true }, flag = { type: "boolean" };
+const fail = message => { console.error(`\n  ${message}\n`); process.exit(1); };
+
+let values, positionals;
+try {
+	({ values, positionals } = parseArgs({
+		allowPositionals: true, allowNegative: true,
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+	}));
+}
+catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }
+
+const { watch: is_watching, help, version, eject, port, ...given } = values;
+if (help) { console.log(HELP); process.exit(); }
+if (version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(); }
+
+const folder = positionals[0] ?? ".";
+const messages = new Set;
+const warn = x => { if (!messages.has(x)) console.warn(`  ! ${x}`); messages.add(x); };
+
+function make() {
+	const begin = performance.now();
+	const project = findProject(folder, given);
+	const { files, doc } = makeSite(project, { warn, is_watching });
+	const count = doc.modules.reduce((sum, x) => sum + x.entries.length, 0);
+	if (!doc.pages.length && !doc.modules.length) throw new Error(`There is nothing to document in ${project.root}. Add a README.md, or tell where the code is with "entryPoints".`);
+	const parts = [doc.pages.length && `${doc.pages.length} ${doc.pages.length > 1 ? "pages" : "page"}`, count && `${count} ${count > 1 ? "entries" : "entry"} in ${doc.modules.length} ${doc.modules.length > 1 ? "modules" : "module"}`].filter(Boolean).join(", ");
+	return { project, files, summary: `${project.name}: ${parts}, ${Math.round(performance.now() - begin)} ms` };
+}
+
+try {
+	if (eject) {
+		const file = ejectTemplate(findProject(folder, given), eject);
+		console.log(`\n  ${path.relative(process.cwd(), file)} is ready to be changed.\n`);
+		process.exit();
+	}
+	if (!is_watching) {
+		const { project, files, summary } = make();
+		writeSite(project, files);
+		console.log(`\n  ${summary}\n  ${path.relative(process.cwd(), path.join(project.out, "index.html"))}\n`);
+	}
+	else {
+		let { project, files, summary } = make();
+		const server = await serve(() => files, Number(port ?? 4400));
+		console.log(`\n  ${summary}\n  ${server.address}\n`);
+		watch(project.root, project.out, () => {
+			messages.clear();
+			try {
+				({ project, files, summary } = make());
+				console.log(`  ${summary}`);
+				server.reload();
+			}
+			catch (error) { console.error(`  ! ${error.message}`); }
+		});
+	}
+}
+catch (error) {
+	if (process.env.DEBUG) console.error(error);
+	fail(error.message);
+}

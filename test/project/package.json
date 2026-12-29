@@ -1,0 +1,1 @@
+{ "name": "petal-ui", "version": "0.3.0", "description": "Small components for calm pages.", "type": "module", "main": "dist/index.js", "types": "dist/index.d.ts", "repository": "github:example/petal-ui", "dependencies": { "react": "^19.0.0" } }

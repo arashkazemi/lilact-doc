@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { ejectTemplate, findProject, makeSite, writeSite } from "../src/node.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const place = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
+after(() => fs.rmSync(place, { recursive: true }));
+
+let count = 0;
+function folder(files) {
+	const root = path.join(place, `project-${++count}`);
+	for (const [name, x] of Object.entries(files)) {
+		fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+		fs.writeFileSync(path.join(root, name), typeof x === "string" ? x : JSON.stringify(x));
+	}
+	return root;
+}
+function make(root, options) {
+	const warnings = [];
+	const project = findProject(root, options);
+	return { project, warnings, ...makeSite(project, { warn: x => warnings.push(x) }) };
+}
+const pagesOf = files => [...files.keys()].filter(x => x.endsWith(".html"));
+
+test("a project without any configuration", () => {
+	const { files, warnings, doc } = make(path.join(here, "project"), { config: undefined });
+	assert.deepEqual(warnings, []);
+	assert.deepEqual(pagesOf(files), ["index.html", "start.html", "math.html", "library.html", "guide/index.html", "guide/themes.html", "api/Button.html", "api/hooks.html", "api/Card.html", "api/internal.html", "api/index.html"]);
+	assert.equal(doc.name, "petal-ui");
+
+	const home = files.get("index.html"), start = files.get("start.html"), button = files.get("api/Button.html");
+	assert.match(home, /<title>petal-ui<\/title>/);
+	assert.match(home, /src="assets\/files\/img\/logo\.svg"/);
+	assert.match(home, /href="start\.html"/);
+	assert.match(start, /<a href="api\/Button\.html">/); // from ../src/Button.tsx
+	assert.match(start, /href="api\/hooks\.html#useCounter"/); // from {@link}
+	assert.match(start, /data-live/);
+	assert.match(button, /There is only one size/); // from Button.md
+	assert.match(button, /https:\/\/github\.com\/example\/petal-ui\/blob\/HEAD\/.*src\/Button\.tsx#L\d+/);
+	assert.match(files.get("math.html"), /class="katex-display"/);
+	assert.match(files.get("math.html"), /katex\.min\.css/);
+	assert.doesNotMatch(home, /katex|live\.js/); // only the pages that need them
+	assert.equal(files.get("assets/source/src/index.ts").split("\n")[0], "export { Button, type ButtonProps } from \"./Button.tsx\";");
+});
+
+test("every link and every file is there", () => {
+	const { files } = make(path.join(here, "project"));
+	for (const name of pagesOf(files)) {
+		for (const [, link] of files.get(name).matchAll(/(?:href|src)="([^"]+)"/g)) {
+			if (/^\w+:/.test(link)) continue;
+			const [target, id] = link.split("#");
+			const file = target ? path.posix.join(path.posix.dirname(name), target) : name;
+			assert.ok(files.has(file), `${name}: ${link}`);
+			if (id) assert.ok(files.get(file).includes(`id="${id}"`), `${name}: ${link}`);
+		}
+	}
+});
+
+test("what is turned off isn't in the site", () => {
+	const { files } = make(path.join(here, "project"), { math: false, search: false, pwa: false, live: false, code: false });
+	assert.deepEqual([...files.keys()].filter(x => /katex|assets\/lilact|live|search|sw\.js|manifest|api\//.test(x)), []);
+	assert.doesNotMatch(files.get("start.html"), /data-search|data-live|manifest/);
+});
+
+test("a folder of texts, and a file of code", () => {
+	assert.deepEqual(pagesOf(make(folder({ "b.md": "# B", "a.md": "# A", "more/c.md": "# C" })).files), ["index.html", "b.html", "more/c.html"]);
+	assert.deepEqual(make(folder({ "index.js": "export const a = () => 1;" })).doc.modules[0].entries.map(x => x.name), ["a"]);
+});
+
+test("the source of what is made", () => {
+	const entriesOf = (pkg, ...files) => findProject(folder({ "package.json": { name: "a-package", ...pkg }, ...Object.fromEntries(files.map(x => [x, "export const a = 1;"])) })).entries;
+	assert.deepEqual(entriesOf({ main: "dist/index.js" }, "dist/index.js", "src/index.ts"), ["src/index.ts"]);
+	assert.deepEqual(entriesOf({ exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" }, "./more": "./dist/more.js", "./package.json": "./package.json" } }, "src/index.tsx", "src/more/index.js"), ["src/index.tsx", "src/more/index.js"]);
+	assert.deepEqual(entriesOf({ main: "dist/a.cjs", module: "dist/a.mjs", types: "dist/a.d.ts" }, "dist/a.cjs", "dist/a.mjs", "dist/a.d.ts"), ["dist/a.d.ts"]);
+	assert.deepEqual(entriesOf({}, "src/index.jsx", "src/index.test.jsx"), ["src/index.jsx"]);
+	assert.deepEqual(entriesOf({}, "src/a.jsx", "src/a.test.jsx", "src/b.jsx"), ["src/a.jsx", "src/b.jsx"]);
+});
+
+test("the options of typedoc", () => {
+	const root = folder({
+		"typedoc.json": `{ // like tsconfig.json
+			"entryPoints": ["lib/a.js", "lib/b*.js"], "name": "Another name", "out": "docs", "navigationLinks": { "Blog": "https://a.b" }, "readme": "none", "theme": "default",
+		}`,
+		"lib/a.js": "export const a = 1;", "lib/b1.js": "export const b = 1;", "README.md": "# No",
+	});
+	const { project, files } = make(root);
+	assert.deepEqual([project.entries, project.name, path.basename(project.out)], [["lib/a.js", "lib/b1.js"], "Another name", "docs"]);
+	assert.match(files.get("index.html"), /href="https:\/\/a\.b"[^>]*>Blog/);
+	assert.throws(() => findProject(folder({ "lilact-doc.json": { entryPoint: "a" } })), /"entryPoint", that is not known/);
+});
+
+test("own templates and styles", () => {
+	const root = folder({
+		"README.md": "# Hi",
+		"doc-theme/Header.jsx": "import Original from \"lilact-doc/theme/Header.jsx\";\nimport Banner from \"./Banner.jsx\";\nexport default () => <><Banner/><Original/></>;",
+		"doc-theme/Banner.jsx": "import { useSite } from \"lilact-doc\";\nexport default () => <p>{useSite().doc.name} is here</p>;",
+		"doc-theme/style.css": ":root { --accent: teal; }",
+		"doc-theme/fonts/own.woff2": "x",
+	});
+	const { files, project } = make(root, { name: "Project" });
+	assert.match(files.get("index.html"), /<p>Project is here<\/p><header/);
+	assert.match(files.get("assets/style.css"), /--accent: light-dark[^]*--accent: teal/);
+	assert.ok(files.has("assets/fonts/own.woff2"));
+
+	ejectTemplate(project, "code");
+	assert.ok(fs.existsSync(path.join(root, "doc-theme/Code.jsx")));
+	assert.throws(() => ejectTemplate(project, "code"), /already there/);
+	assert.throws(() => ejectTemplate(project, "nothing"), /no template with the name nothing/);
+
+	fs.writeFileSync(path.join(root, "doc-theme/Banner.jsx"), "\nexport default () => <p>{</p>;");
+	assert.throws(() => make(root), /Banner\.jsx, line 2/);
+});
+
+test("writing doesn't touch other files", () => {
+	const root = folder({ "README.md": "# Hi", "docs/a.md": "# A", "other/a.txt": "x" });
+	const { project, files } = make(root);
+	writeSite(project, files);
+	fs.writeFileSync(path.join(project.out, "CNAME"), "a.b");
+	fs.rmSync(path.join(root, "docs/a.md"));
+	const next = make(root);
+	writeSite(next.project, next.files);
+	assert.deepEqual([fs.existsSync(path.join(project.out, "a.html")), fs.existsSync(path.join(project.out, "CNAME"))], [false, true]);
+	for (const out of ["other", ".", "..", "docs/.."]) assert.throws(() => writeSite(findProject(root, { out }), files), /Choose another folder|choose another folder/);
+});
+
+test("the command", () => {
+	const root = folder({ "README.md": "# Hi" });
+	const run = (...x) => execFileSync(process.execPath, [path.join(here, "../bin/lilact-doc.js"), ...x], { cwd: root, encoding: "utf8", stdio: "pipe" });
+	assert.match(run(), /1 page, \d+ ms/);
+	assert.match(run("--out", "public", "--no-search"), /public[\\/]index\.html/);
+	assert.ok(!fs.existsSync(path.join(root, "public/assets/search-items.js")));
+	assert.match(run("--help"), /--entryPoints/);
+	assert.throws(() => run("--nothing"), /Unknown option '--nothing'/);
+	assert.throws(() => run("nowhere"), /There is no folder/);
+});

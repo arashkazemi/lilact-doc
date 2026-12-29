@@ -1,0 +1,4 @@
+{
+	"links": { "Themes": "guide/themes.html", "Lilact": "https://lilact.dev" },
+	"libraries": { "stars": "lib/stars.js" }
+}
