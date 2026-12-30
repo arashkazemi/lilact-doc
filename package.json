@@ -1,13 +1,13 @@
 {
   "name": "lilact-doc",
-  "version": "0.2.0",
-  "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, templates in JSX, live examples, formulas, and a search that works on phones.",
+  "version": "0.3.0",
+  "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, an assistant with the model of your choice, templates in JSX, live examples, formulas, and a search that works on phones.",
   "type": "module",
   "license": "BSD-2-Clause",
   "author": "Arash Kazemi <contact.arash.kazemi@gmail.com>",
   "repository": "github:arashkazemi/lilact-doc",
   "homepage": "https://lilact.dev",
-  "keywords": ["documentation", "docs", "generator", "typedoc", "jsdoc", "tsdoc", "api", "markdown", "editor", "wysiwyg", "katex", "math", "jsx", "templates", "static-site", "react", "lilact", "search", "pwa", "typescript"],
+  "keywords": ["documentation", "docs", "generator", "typedoc", "jsdoc", "tsdoc", "api", "markdown", "editor", "wysiwyg", "ai", "openrouter", "katex", "math", "jsx", "templates", "static-site", "react", "lilact", "search", "pwa", "typescript"],
   "bin": {
     "lilact-doc": "bin/lilact-doc.js"
   },
@@ -25,6 +25,10 @@
     "./editor": {
       "types": "./types/editor.d.ts",
       "default": "./dist/editor.js"
+    },
+    "./assistant": {
+      "types": "./types/assistant.d.ts",
+      "default": "./dist/assistant.js"
     },
     "./theme/*": "./theme/*",
     "./package.json": "./package.json"

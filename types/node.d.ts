@@ -1,3 +1,4 @@
+import type { Check } from "./index.js";
 export * from "./index.js";
 
 /** The options of `lilact-doc.json`. The README explains them. */
@@ -30,6 +31,8 @@ export interface Options {
 	pwa?: boolean;
 	live?: boolean;
 	editor?: boolean;
+	/** `false` for none. In a published site, it is only there with `true` or `published`. */
+	assistant?: boolean | { model?: string; instructions?: string; published?: boolean };
 	libraries?: Record<string, string>;
 	config?: string;
 }
@@ -40,7 +43,7 @@ type SiteFile = string | { copy: string };
 /** Finds what there is to document in a folder. */
 export function findProject(folder: string, options?: Options): Project;
 /** Makes the files of the site, without writing them. */
-export function makeSite(project: Project, options?: { warn?: (message: string) => void; is_watching?: boolean; is_editing?: boolean }): { files: Map<string, SiteFile>; doc: import("./index.js").Doc };
+export function makeSite(project: Project, options?: { warn?: (message: string) => void; is_watching?: boolean; is_editing?: boolean }): { files: Map<string, SiteFile>; doc: import("./index.js").Doc; check(): Check };
 /** Writes them, and removes the ones that were written before and aren't needed any more. */
 export function writeSite(project: Project, files: Map<string, SiteFile>): void;
 /** Copies an original template into the folder of your own ones. Returns its path. */
@@ -52,6 +55,7 @@ export interface ProjectFiles {
 	remove(options: { path: string; version?: string | null }): object;
 	rename(options: { path: string; to: string; version?: string | null }): object;
 	add(options: { path: string; content: string }): { path: string };
+	find(options: { name: string }): { found: Array<{ path: string; line: number; text: string }> };
 	picture(path: string): string | undefined;
 }
 export function openFiles(folder: string): ProjectFiles;

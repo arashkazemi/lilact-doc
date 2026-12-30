@@ -105,6 +105,28 @@ export interface DocIndex {
 }
 export function createIndex(doc: Doc): DocIndex;
 
+export interface Problem {
+	/** The name that it is about, if it isn't about a page. */
+	name?: string;
+	path: string;
+	line?: number;
+	/** Its place in the site. */
+	href: string;
+	message: string;
+	/** Something is wrong, like a link that leads nowhere. */
+	is_wrong?: boolean;
+	/** Something isn't described. */
+	is_missing?: boolean;
+	/** It can be left as it is, like a type without a text. */
+	is_minor?: boolean;
+	/** The parameters or props without a text. */
+	params?: string[];
+}
+/** The numbers are for the components, the hooks, the functions and the classes. */
+export interface Check { problems: Problem[]; described: number; count: number }
+/** Finds what isn't described, and what is wrong. The links to files are only checked with `hasFile`. */
+export function checkDoc(doc: Doc, options?: { hasFile?(path: string): boolean }): Check;
+
 export interface SiteFiles {
 	/** Gives the source of an original template, like the files of `lilact-doc/theme`. */
 	base: Resolver;

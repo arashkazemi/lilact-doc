@@ -41,7 +41,7 @@ const Finished = memo(function Finished({ html, onDrawn }) {
  * @param {Map} [props.names] - What `[[` can lead to.
  * @param {(headings: Array) => void} [props.onHeadings]
  */
-export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, onSave, onLeave, onDrawn, onHeadings, names, placeholder = "Write here, or press / for more", shift = 0, autoFocus = false, is_page = true, params = [] }) {
+export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, onSave, onLeave, onDrawn, onHeadings, names, placeholder = "Write here, or press / for more", shift = 0, autoFocus = false, is_page = true, params = [], onAsk }) {
 	useSyncExternalStore(editor.subscribe, () => editor.version, () => editor.version);
 	const { active, chunks, parsed, options } = editor;
 	const ref = useRef(null), latest = useRef({}), file_input = useRef(null);
@@ -479,6 +479,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 			<Tool icon="code" label="Code" keys={keysOf("Ctrl+E")} onClick={() => wrap("`")}/>
 			<Tool icon="link" label="Link" keys={keysOf("Ctrl+K")} onClick={link}/>
 			{options.math && <Tool icon="formula" label="Formula" keys={keysOf("Ctrl+M")} onClick={() => wrap("$")}/>}
+			{!is_short && onAsk && <Tool icon="assistant" label="Ask the assistant" onClick={() => { const { value, selection: [a, b] } = editor.active; onAsk(value.slice(a, b)); }}/>}
 			{!is_short && <Tool icon="turn" label="Turn into" onClick={() => openMenu({ type: "turn", is_focused: false, at: rectAt(source(), ...editor.active.selection) }, active.id)}/>}
 		</>;
 	}

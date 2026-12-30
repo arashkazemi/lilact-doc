@@ -2,6 +2,7 @@
 	The files that the editor can read and write: the texts and the code of one folder, and nothing outside of it.
 */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { versionOf } from "./write.js";
@@ -35,6 +36,12 @@ export function openFiles(root) {
 	}
 	const isInside = file => file === root || file.startsWith(root + path.sep);
 	const readText = file => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+
+	function listed() {
+		try { return execFileSync("git", ["ls-files", "-co", "--exclude-standard", "-z"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1e8 }).split("\0").filter(Boolean); }
+		catch { /* there is no git */ }
+		return fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter(x => x.isFile()).map(x => path.relative(root, path.join(x.parentPath, x.name)).split(path.sep).join("/")).filter(x => !/(?:^|\/)(?:node_modules|dist|build|coverage|\.[^/]+)\//.test(x)).slice(0, 20000);
+	}
 
 	// Fails if the file isn't as the page knows it
 	function check(file, version) {
@@ -83,6 +90,22 @@ export function openFiles(root) {
 				fs.writeFileSync(file, bytes);
 				return { path: next };
 			}
+		},
+
+		// Where a name is used. What git ignores isn't looked at, as it can have secrets.
+		find({ name }) {
+			if (typeof name !== "string" || !/^[\w$]{2,80}$/.test(name)) throw problem(400, "This isn't a name.");
+			const word = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`), found = [];
+			for (const x of listed()) {
+				let file;
+				try { file = placeOf(x, [TEXT, CODE]); } catch { continue; }
+				if (!fs.existsSync(file) || fs.statSync(file).size > 300000) continue;
+				let count = 0;
+				for (const [i, text] of fs.readFileSync(file, "utf8").split(/\r?\n/).entries()) if (word.test(text) && text.length < 1000 && count++ < 5) found.push({ path: x, line: i + 1, text: text.slice(0, 240) });
+				if (found.length > 200) break;
+			}
+			const is_test = x => /(?:^|[/.])(?:tests?|specs?|stories|examples?|demos?)(?:[/.]|$)/i.test(x.path);
+			return { found: found.sort((a, b) => Number(is_test(b)) - Number(is_test(a))).slice(0, 60) };
 		},
 
 		/** The place of a picture of the project, for showing it before the site has it. */

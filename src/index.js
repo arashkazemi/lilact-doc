@@ -17,3 +17,4 @@ export { drawApp, drawSite, Editable, Raw, useSite } from "./site.js";
 
 /** Makes the list that `search` looks into. */
 export const searchItems = doc => itemsOf(doc, { headingsOf, textOfBlocks });
+export { checkDoc } from "./check.js";

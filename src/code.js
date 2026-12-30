@@ -306,7 +306,7 @@ function makeEntry({ find }) {
 			name: x.name, optional: x.optional || undefined, description: parsed.text, default: typeof parsed.tags.default === "string" ? parsed.tags.default.replace(/^`(.*)`$/, "$1") : undefined, deprecated: parsed.tags.deprecated,
 			is_ignored: Boolean(parsed.tags.ignore) || undefined, examples: parsed.examples,
 			type: is_method ? clean(text).replace(/^(?:readonly\s+)?["']?[\w$-]+["']?\??\s*/, "").replace(/;$/, "") : typeIn(file, x.type),
-			position: comment && { path: file.path, begin: comment.begin, end: comment.end },
+			position: comment && { path: file.path, begin: comment.begin, end: comment.end }, source: { path: file.path, line: lineOf(file.code, x.begin), begin: x.begin, end: x.end },
 		};
 	}
 
@@ -358,8 +358,11 @@ function makeEntry({ find }) {
 
 	function signatureOf(file, fn, parsed) {
 		const returns = parsed.returns;
+		// The names that are only in the comment. It is only sure if all of the parameters have a name.
+		const names = fn.params?.length && fn.params.every(x => x.target.t === "name") ? fn.params.map(x => x.target.name.replace(/^_/, "")) : undefined;
+		const unknown = names && !fn.is_component ? [...new Set(parsed.params.map(x => x.name.replace(/^\.\.\./, "").split(/[.[]/)[0]))].filter(x => x && x !== "this" && x !== "arguments" && !names.includes(x.replace(/^_/, ""))) : [];
 		return {
-			type_params: typeParams(file, fn), params: paramsOf(file, fn, parsed), is_async: fn.is_async || undefined,
+			unknown: unknown.length ? unknown : undefined, type_params: typeParams(file, fn), params: paramsOf(file, fn, parsed), is_async: fn.is_async || undefined,
 			returns: returns?.type || typeIn(file, fn.returns) || (fn.is_async ? "Promise" : undefined), returns_description: returns?.description,
 		};
 	}
@@ -380,7 +383,7 @@ function makeEntry({ find }) {
 			members.push({
 				name: x.name, is_static: x.is_static || undefined, optional: x.optional || undefined, kind: is_method ? "method" : "property", ...partsOf(parsed),
 				...is_method ? { signatures: [signatureOf(file, value, parsed)] } : { type: typeIn(file, x.type) ?? (x.accessor ? typeIn(file, value?.returns) : typeOfLiteral(value)) ?? (typeof parsed.tags.type === "string" ? parsed.tags.type.replace(/^\{(.*)\}$/, "$1") : undefined), default: value?.t === "literal" ? defaultIn(file, x.value) : undefined },
-				comment: comment && { path: file.path, begin: comment.begin, end: comment.end }, source: { path: file.path, line: lineOf(file.code, x.begin), begin: x.begin },
+				comment: comment && { path: file.path, begin: comment.begin, end: comment.end }, source: { path: file.path, line: lineOf(file.code, x.begin), begin: x.begin, end: x.end },
 			});
 		}
 		return members;
@@ -403,7 +406,7 @@ function makeEntry({ find }) {
 		}
 		const entry = {
 			name, ...partsOf(parsed), comment: (comment ?? (node.t === "typedef" ? node : undefined)) && { path: file.path, begin: (comment ?? node).begin, end: (comment ?? node).end },
-			source: { path: file.path, line: lineOf(file.code, node.begin), begin: node.begin },
+			source: { path: file.path, line: lineOf(file.code, node.begin), begin: node.begin, end: (node.value ?? node).end ?? node.end },
 		};
 
 		if (node.t === "typedef") {

@@ -130,3 +130,53 @@ export function summaryOf(text = "") {
 	const sentence = first.replace(/\s+/g, " ").match(/^.*?[.!?:](?=\s[A-Z`{[(]|\s*$)/)?.[0] ?? first.replace(/\s+/g, " ");
 	return sentence.replace(/:$/, ".").trim();
 }
+
+const LONG = { param: ["arg", "argument"], returns: ["return"], example: [] };
+
+/**
+ * Changes parts of a comment. The other tags stay as they are, and in their order.
+ *
+ * @param {string} text - The text of the comment, or nothing if there is none.
+ * @param {object} parts - `text`, `params` by their names, `returns` and `examples`. What isn't given stays.
+ * @param {string[]} [names] - The order of the parameters.
+ */
+export function changeParts(text = "", { text: description, params = {}, returns, examples }, names = []) {
+	const lines = text.split("\n"), blocks = [];
+	let is_code = false, own = [];
+	for (const line of lines) {
+		if (/^\s*(```|~~~)/.test(line)) is_code = !is_code;
+		const tag = !is_code && line.match(/^\s*@([a-zA-Z]\w*)\b/)?.[1];
+		if (tag) blocks.push({ tag: Object.keys(LONG).find(x => LONG[x].includes(tag)) ?? tag, lines: [line] });
+		else (blocks.at(-1)?.lines ?? own).push(line);
+	}
+	own = description === undefined ? own.join("\n").trim() : description.trim();
+	for (const x of blocks) { const whole = x.lines.join("\n"); x.text = whole.trimEnd(); x.space = whole.slice(x.text.length).replace(/[^\n]/g, ""); } // the empty lines stay too
+
+	const put = (tag, isSame, text, isAfter) => { // in the place of the older one, or after the ones that belong before it
+		const index = blocks.findIndex(x => x.tag === tag && isSame(x));
+		if (index >= 0) return blocks.splice(index, 1, { tag, text, space: blocks[index].space });
+		blocks.splice(blocks.findLastIndex(isAfter) + 1, 0, { tag, text });
+	};
+	const nameOf = x => x.tag === "param" ? parseParam(x.text.replace(/^\s*@\w+\s*/, "")).name : undefined;
+	for (const [name, value] of Object.entries(params)) {
+		const old = blocks.find(x => nameOf(x) === name), oneLine = value.trim().replace(/\n/g, "\n  ");
+		const [, front = `@param ${name}`] = old?.text.match(/^\s*(@\w+\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?(?:\[[^\]]*\]|[\w$.[\]]+))/) ?? [];
+		const index = names.indexOf(name);
+		put("param", x => x === old, `${front} - ${oneLine}`, x => x.tag === "param" && (index < 0 || names.indexOf(nameOf(x)?.split(".")[0]) < index && nameOf(x) !== undefined));
+	}
+	if (returns !== undefined) {
+		const old = blocks.find(x => x.tag === "returns"), [, front = "@returns"] = old?.text.match(/^\s*(@\w+(?:\s+\{(?:[^{}]|\{[^{}]*\})*\})?)/) ?? [];
+		put("returns", () => true, `${front} ${returns.trim()}`, x => x.tag === "param" || x.tag === "template");
+	}
+	if (examples) {
+		const index = blocks.findIndex(x => x.tag === "example"), rest = blocks.filter(x => x.tag !== "example");
+		const list = examples.map(x => ({ tag: "example", text: `@example\n${x.trim()}` }));
+		rest.splice(index < 0 ? rest.findLastIndex(x => ["param", "returns", "throws", "template"].includes(x.tag)) + 1 : Math.min(index, rest.length), 0, ...list);
+		blocks.splice(0, blocks.length, ...rest);
+	}
+	const tags = blocks.map((x, i) => {
+		const next = blocks[i + 1];
+		return next ? `${x.text}\n${x.space || (x.space === undefined || next.space === undefined) && (x.tag === "example" || next.tag === "example") ? x.space || "\n" : ""}` : x.text;
+	}).join("");
+	return [own, tags].filter(Boolean).join("\n\n");
+}

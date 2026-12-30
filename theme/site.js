@@ -1,6 +1,6 @@
 /* What moves in the pages: the search, the colors, the index at the side. It works without a server, also from a disk. */
 {
-	const root = document.documentElement.dataset.root ?? "";
+	const root = new URL(document.documentElement.dataset.root || "./", location.href).href; // the editor can go to another page without loading it
 	const $ = (selector, from = document) => from.querySelector(selector);
 	const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
 	const isNarrow = () => matchMedia("(max-width: 960px)").matches;
@@ -196,7 +196,7 @@
 	const { edit, token } = document.documentElement.dataset;
 	if (edit && location.protocol !== "file:") {
 		const start = is_asked => import("./editor.js").then(x => x.startEditing({ kind: edit, token, is_asked }));
-		const has_drafts = (() => { try { return localStorage.getItem(`lilact-doc-edits:${new URL(root || "./", location.href).href}`); } catch {} })();
+		const has_drafts = (() => { try { return localStorage.getItem(`lilact-doc-edits:${root}`); } catch {} })();
 		if (edit === "server" || has_drafts) start(false);
 		else {
 			const button = document.createElement("button");

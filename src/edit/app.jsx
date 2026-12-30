@@ -5,6 +5,7 @@
 
 import Lilact from "lilact";
 import own from "virtual:theme";
+import { checkDoc } from "../check.js";
 import { textOf } from "../comments.js";
 import { docOf, readDoc } from "../doc.js";
 import { drawMath } from "../math.js";
@@ -14,10 +15,13 @@ import { slugOf } from "../markdown.js";
 import { drawerOf } from "./DocEditor.jsx";
 import { makeDraw } from "./drawing.js";
 import { Editor } from "./Editor.js";
-import { Files, FolderFiles, ServerFiles } from "./files.js";
+import { ask, Files, FolderFiles, ServerFiles } from "./files.js";
 import { Icon, Tool } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
+import { Panel } from "./Panel.jsx";
+import { ProposalBox } from "./Proposals.jsx";
 import { Surface } from "./Surface.jsx";
+import { applyProposal, textAt } from "./tools.js";
 import { makeZip } from "./zip.js";
 
 const { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } = Lilact;
@@ -31,7 +35,7 @@ const later = (action, wait) => { let timeout; const call = (...x) => { clearTim
 export function drawPack({ project, options, files, theme }) {
 	const doc = readDoc({ ...project, resolver: x => typeof files[x] === "string" ? files[x] : undefined, math: options.math, sort: options.sort, excludeNotDocumented: options.excludeNotDocumented });
 	const site = drawSite(doc, { theme: x => theme[x], base: x => own[x] }, options);
-	return { files: new Map([...site.files, ["assets/edit-index.json", JSON.stringify(createIndex(doc))]]) };
+	return { files: new Map([...site.files, ["assets/edit-index.json", JSON.stringify({ ...createIndex(doc), ...checkDoc(doc) })]]) };
 }
 
 class App {
@@ -68,6 +72,8 @@ class App {
 		}
 		this.markDrafts();
 		await this.readIndex();
+		const kept = IDBKeyRange.bound(`${this.root}|`, `${this.root}|\uffff`);
+		for (const x of await ask("proposals", "readonly", x => x.getAll(kept)).catch(() => {}) ?? []) this.proposals.set(x.id, x);
 
 		if (kind === "server") {
 			const listen = () => {
@@ -81,6 +87,7 @@ class App {
 		addEventListener("online", () => this.files.send());
 		addEventListener("focus", () => { if (this.files.place?.kind === "folder" && this.region) this.files.look(this.region.place.path); });
 		addEventListener("pagehide", () => this.region?.save.now());
+		addEventListener("popstate", () => { if (this.#addressOf(location) !== this.href) this.visit(location.href, { is_back: true }); });
 		document.addEventListener("click", event => this.click(event));
 		addEventListener("keydown", event => {
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); this.region?.save.now(); }
@@ -109,10 +116,14 @@ class App {
 	}
 	pack() { return this.packed ??= fetch(new URL("assets/edit-files.json", this.root)).then(x => x.json()); }
 	async readIndex() {
-		this.index = JSON.parse(await this.load("assets/edit-index.json"));
-		this.options ??= (await this.pack()).options;
+		const text = await this.load("assets/edit-index.json");
+		if (text === this.index_text) return;
+		this.index_text = text;
+		this.index = JSON.parse(text);
+		if (!this.theme) { const { options, theme } = await this.pack(); Object.assign(this, { options, theme }); }
+		this.is_older = this.kind === "server"; // the sources are other ones now
 		this.doc = docOf(this.index, this.options);
-		const { theme } = await this.pack();
+		const { theme } = this;
 		this.drawer = drawerOf(this.doc, x => theme[x], this.options, (path, root) => this.addressOf(path, root));
 		this.tell();
 	}
@@ -163,46 +174,234 @@ class App {
 		const [text] = await Promise.all([this.load(this.href), this.readIndex()]);
 		if (text === undefined) return;
 		const page = new DOMParser().parseFromString(text, "text/html");
-		document.title = page.title;
-		const sidebar = $("#sidebar"), next = $("#sidebar", page);
-		if (sidebar && next) {
-			const open = new Map($$("details", sidebar).map(x => [$("summary a", x)?.textContent, x.open])), { scrollTop } = sidebar;
-			sidebar.innerHTML = next.innerHTML;
-			for (const x of $$("details", sidebar)) x.open = open.get($("summary a", x)?.textContent) ?? x.open;
-			sidebar.scrollTop = scrollTop;
-		}
-		for (const x of [".contents", ".ends", ".brand"]) { const [old, now] = [$(x), $(x, page)]; if (old && now && old.innerHTML !== now.innerHTML) old.innerHTML = now.innerHTML; }
+		this.#takeAround(page);
 
 		const [text_now, text_next] = [this.textBox(), this.textBox(page)];
-		if (!this.region) {
-			if (text_now.innerHTML !== text_next.innerHTML) text_now.innerHTML = text_next.innerHTML;
-			this.region_old?.root.unmount();
-			this.region_old = undefined;
-			globalThis.lilactDocLive?.watch(text_now);
-		}
+		if (!this.region) this.#takeText(text_next);
 		else { // the other texts are at new places in their files
 			const [old, now] = [text_now, text_next].map(x => $$("[data-place]", x));
 			if (old.length === now.length) old.forEach((x, i) => { if (x !== this.region.element) x.dataset.place = now[i].dataset.place; });
 		}
 		globalThis.lilactDoc?.follow();
+		this.placeProposals();
 		this.tell();
 	}
+
+	// The title and the menus of a page
+	#takeAround(page) {
+		document.title = page.title;
+		const sidebar = $("#sidebar"), next = $("#sidebar", page);
+		if (sidebar && next) {
+			const open = new Map($$("details", sidebar).map(x => [$("summary a", x)?.textContent, x.open])), { scrollTop } = sidebar;
+			sidebar.innerHTML = next.innerHTML;
+			for (const x of $$("details", sidebar)) x.open ||= open.get($("summary a", x)?.textContent) ?? false;
+			sidebar.scrollTop = scrollTop;
+		}
+		for (const x of [".contents", ".ends", ".brand"]) { const [old, now] = [$(x), $(x, page)]; if (old && now && old.innerHTML !== now.innerHTML) old.innerHTML = now.innerHTML; }
+	}
+	#takeText(next) {
+		const now = this.textBox();
+		this.#clearProposals();
+		if (now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+		this.region_old?.root.unmount();
+		this.region_old = undefined;
+		showLive(now);
+	}
 	textBox(page = document) { return $("article.text, main article", page) ?? $("main", page) ?? page.body; }
+
+	#addressOf = url => decodeURIComponent(url.pathname.slice(new URL(this.root).pathname.length)).replace(/(^|\/)$/, "$1index.html");
+
+	/** Goes to another page of the site without loading everything again, so the assistant can go on. */
+	async visit(address, { is_back = false } = {}) {
+		const url = new URL(address, location.href), href = this.#addressOf(url);
+		if (!url.href.startsWith(this.root)) return void location.assign(url);
+		const toPlace = () => { const x = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1))); if (x) x.scrollIntoView(); else if (!is_back) scrollTo(0, 0); };
+		if (href === this.href && !this.preview) { if (!is_back && url.hash !== location.hash) history.pushState(null, "", url); return toPlace(); }
+
+		await this.leave();
+		const text = await this.load(href).catch(() => undefined), page = text && new DOMParser().parseFromString(text, "text/html");
+		if (!page?.documentElement.dataset.edit) return void location.assign(url); // it isn't one of these pages
+		await this.refreshing;
+		for (const x of $$("dialog[open]")) x.close();
+		if ($("[data-menu][aria-expanded=true]")) $("[data-menu]").click();
+		if (!is_back) history.pushState(null, "", url);
+		this.preview = undefined;
+		this.href = href;
+		const { path } = page.documentElement.dataset;
+		if (path) html.dataset.path = path; else delete html.dataset.path;
+		html.dataset.root = page.documentElement.dataset.root;
+		const [old, now] = [document, page].map(x => $$(".top .link", x)); // their addresses begin from the page
+		old.forEach((x, i) => { if (now[i]) x.setAttribute("href", now[i].getAttribute("href")); });
+		this.#takeAround(page);
+		this.#takeText(this.textBox(page));
+		globalThis.lilactDoc?.follow();
+		this.placeProposals();
+		if (this.is_editing) await this.#openPage();
+		toPlace();
+		this.tell();
+	}
+	/** What the person is looking at, for the assistant. */
+	pageNow() { return html.dataset.path ?? this.index.modules.find(x => x.href === this.href)?.path; }
+
+	/* The panel and the assistant */
+	setPanel(is_open) {
+		html.classList.toggle("has-panel", is_open);
+		try { sessionStorage.setItem("lilact-doc-panel", is_open ? "1" : ""); } catch { /* it isn't allowed */ }
+		this.set({ has_panel: is_open });
+	}
+	loadAssistant() {
+		return this.assistant_file ??= import(/* @vite-ignore */ new URL("assets/assistant.js", this.root).href).then(async module => {
+			this.assistant = await module.startAssistant(this);
+			this.assistant.subscribe(() => this.tell());
+			return module;
+		}).catch(error => { this.assistant_file = undefined; throw error; });
+	}
+
+	/** What the tools of the assistant work with. */
+	host = {
+		readDoc: async () => {
+			if (this.is_older) { this.packed = undefined; this.is_older = false; }
+			const { project, options, files } = await this.pack(), all = { ...files }, pages = new Set(project.pages);
+			for (const [path, content] of [...[...this.files.shown].map(([x, y]) => [x, y.content]), ...[...this.files.drafts].map(([x, y]) => [x, y.text])]) {
+				if (typeof content !== "string") { if (content === undefined) { delete all[path]; pages.delete(path); } continue; }
+				all[path] = content;
+				if (/\.(?:md|markdown)$/i.test(path) && path !== project.readme) pages.add(path);
+			}
+			const version = versionOf(Object.entries(all).map(([x, y]) => x + versionOf(y)).join());
+			if (this.read_doc?.version !== version) this.read_doc = { version, doc: readDoc({ ...project, pages: [...pages], resolver: x => all[x], math: options.math, sort: options.sort }) };
+			return this.read_doc.doc;
+		},
+		read: path => this.files.read(path),
+		find: async name => {
+			if (this.files.place?.find && this.files.state !== "away") return this.files.place.find(name);
+			const word = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`), { files } = await this.pack();
+			return Object.entries(files).flatMap(([path, text]) => text.split("\n").map((text, i) => ({ path, line: i + 1, text })).filter(x => word.test(x.text)).slice(0, 5)).slice(0, 40);
+		},
+		tryExample: async (code, options) => { await loadLive(); return globalThis.lilactDocLive.tryExample(code, options); },
+		propose: async proposal => { this.proposals.set(proposal.id, proposal); await this.#keepProposal(proposal.id); this.placeProposals(); this.tell(); },
+		getProposals: () => [...this.proposals.values()],
+	};
+
+	/* What is proposed */
+	proposals = new Map;
+	#boxes = [];
+	async #keepProposal(id) { const value = this.proposals.get(id), key = `${this.root}|${id}`; await ask("proposals", "readwrite", x => value ? x.put(value, key) : x.delete(key)).catch(() => {}); }
+
+	#clearProposals() {
+		for (const { root, box, element } of this.#boxes) { box.remove(); if (element && element !== this.region?.element) element.hidden = false; queueMicrotask(() => root.unmount()); }
+		if (this.region) this.region.box.hidden = false;
+		this.#boxes = [];
+	}
+	/** Shows the ones of this page at their places. */
+	placeProposals() {
+		const wanted = [...this.proposals.values()].map(x => [x, this.preview === x.id ? undefined : this.#elementOf(x)]).filter(([x, element]) => this.preview === x.id || element);
+		if (wanted.length === this.#boxes.length && wanted.every(([x, element], i) => this.#boxes[i].proposal === x && this.#boxes[i].element === element && this.#boxes[i].box.isConnected)) return;
+		this.#clearProposals();
+		for (const [proposal, element] of wanted) {
+			const is_open = element && element === this.region?.element;
+			if (is_open && !this.region.is_page) continue; // the person is writing there now
+			const box = document.createElement("div");
+			if (this.preview === proposal.id) this.textBox().replaceChildren(box);
+			else { (is_open ? this.region.box : element).after(box); (is_open ? this.region.box : element).hidden = true; }
+			const root = Lilact.createRoot(box);
+			root.render(<ProposalBox app={this} proposal={proposal}/>);
+			this.#boxes.push({ proposal, element, box, root });
+		}
+	}
+	#elementOf({ id, href, edits: [{ path }] }) {
+		if (href?.split("#")[0] !== this.href) return;
+		if (id.startsWith("page:") || id.startsWith("file:")) return $$("[data-place]", this.textBox()).find(x => { const place = JSON.parse(x.dataset.place); return place.path === path && (id.startsWith("page:") ? place.begin === undefined : place.kind === "module"); });
+		const section = document.getElementById(decodeURIComponent(href.split("#")[1] ?? ""));
+		return section && $("[data-place]", section);
+	}
+	async showProposal(proposal) {
+		if (proposal.is_new) {
+			await this.leave();
+			this.preview = proposal.id;
+			this.placeProposals();
+			scrollTo(0, 0);
+		}
+		else {
+			await this.visit(new URL(proposal.href, this.root).href);
+			this.#boxes.find(x => x.proposal === proposal)?.box.scrollIntoView({ block: "center" });
+		}
+		if (innerWidth < 1000) this.setPanel(false);
+	}
+	async refuse({ id }) {
+		this.proposals.delete(id);
+		await this.#keepProposal(id);
+		if (this.preview === id) { this.preview = undefined; this.#clearProposals(); return this.visit(new URL(this.href, this.root).href, { is_back: true }).then(() => this.refresh()); }
+		this.placeProposals();
+		this.tell();
+	}
+	async accept(list, { is_edited = false } = {}) {
+		this.region?.save.now();
+		await this.region?.saving;
+		let made;
+		for (const proposal of list) {
+			try {
+				const [{ path, target, before, after }] = proposal.edits;
+				if (target.page && before !== undefined) { // the page can have changed at another place
+					const now = await this.files.read(path), joined = now === before ? after : joinChanges(before, after, now ?? "");
+					if (joined === undefined) { await this.#renew(proposal, now); continue; }
+					Object.assign(proposal.edits[0], { before: now, after: joined });
+				}
+				const files = await applyProposal(proposal, this.host);
+				this.proposals.delete(proposal.id);
+				await this.#keepProposal(proposal.id);
+				for (const [x, text] of files) { await this.files.write(x, text); this.region?.take(x, text); }
+				if (proposal.is_new) made = path;
+			}
+			catch (error) { if (!error.is_old) { this.set({ problem: error.message }); return; } await this.#renew(proposal); }
+		}
+		this.preview = undefined;
+		this.placeProposals();
+		await this.saved();
+		if (made) this.go(made);
+		else if (is_edited && list.length === 1 && !this.region) {
+			this.setEditing(true);
+			const element = list[0].id.startsWith("page:") ? undefined : this.#elementOf(list[0]);
+			if (element) this.openRegion(element);
+		}
+	}
+	// Something was changed since it was proposed. The person sees it against the text of now.
+	async #renew(proposal, text) {
+		const doc = await this.host.readDoc(), edits = [];
+		for (const x of proposal.edits) {
+			const before = x.target.page ? text ?? await this.files.read(x.path) : await textAt(doc, x.target, this.host);
+			if (before !== undefined) edits.push({ ...x, before });
+		}
+		this.proposals.set(proposal.id, { ...proposal, edits, note: "The text was changed in the meantime. This is how it would be now" });
+		if (!edits.length) this.proposals.delete(proposal.id);
+		await this.#keepProposal(proposal.id);
+		this.placeProposals();
+		this.tell();
+	}
 
 	setEditing(is_editing) {
 		if (is_editing === this.is_editing) return;
 		this.is_editing = is_editing;
 		html.classList.toggle("is-editing", is_editing);
 		try { sessionStorage.setItem("lilact-doc-mode", is_editing ? "edit" : "read"); } catch { /* it isn't allowed */ }
-		if (is_editing && html.dataset.path) this.openRegion($$("[data-place]", this.textBox()).find(x => JSON.parse(x.dataset.place).path === html.dataset.path));
-		if (!is_editing) this.leave();
+		if (is_editing) this.#openPage();
+		else this.leave();
 		this.tell();
+	}
+	// The text of a page is always open
+	async #openPage() {
+		if (html.dataset.path) await this.openRegion($$("[data-place]", this.textBox()).find(x => JSON.parse(x.dataset.place).path === html.dataset.path));
+		this.placeProposals();
 	}
 
 	click(event) {
+		const link = event.target.closest?.("a[href]");
+		if (link && !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !link.target && !link.hasAttribute("download") && link.href.startsWith(this.root) && !/\/assets\//.test(link.href)) {
+			event.preventDefault();
+			return void this.visit(link.href);
+		}
 		if (!this.is_editing || event.defaultPrevented || event.button) return;
 		const element = event.target.closest?.("[data-place]");
-		if (!element || element === this.region?.element || this.region?.is_page || event.target.closest("a[href], button, summary, input, textarea, iframe") && !(event.target.closest("a[href]") && false)) return;
+		if (!element || element === this.region?.element || this.region?.is_page || event.target.closest("a[href], button, summary, input, textarea, iframe, .proposal")) return;
 		event.preventDefault();
 		this.openRegion(element, event);
 	}
@@ -252,8 +451,8 @@ class App {
 	go(path) {
 		const page = this.index.pages.find(x => x.path === path) ?? this.index.modules.find(x => x.path.replace(/\.\w+$/, "") === path.replace(/\.\w+$/, ""));
 		if (!page) throw new Error(`${path} is written, but it isn't a page of this site. The option "pages" tells which files are.`);
-		try { sessionStorage.setItem("lilact-doc-mode", "edit"); } catch { /* it isn't allowed */ }
-		location.href = new URL(encodeURI(page.href), this.root).href;
+		this.setEditing(true);
+		return this.visit(new URL(encodeURI(page.href), this.root).href);
 	}
 	async removePage() {
 		const { path } = html.dataset;
@@ -381,14 +580,14 @@ function RegionView({ region, app, event }) {
 
 	const params = (place.params ?? []).filter(x => !new RegExp(`@(?:param|prop|property|arg)\\s+(?:\\{[^}]*\\}\\s*)?\\[?${x}\\b`).test(editor.source));
 	return <Surface editor={editor} draw={stable} drawMath={drawMath} shift={shift} is_page={is_page} names={app.doc.names} params={params} onAddFile={x => app.addPicture(x)}
-		placeholder={is_page ? "Write here, or press / for more" : `Describe ${place.name ?? "this"}`} onSave={() => region.save.now()} onLeave={() => { if (!is_page) app.leave(); else region.save.now(); }} onDrawn={showLive}/>;
+		placeholder={is_page ? "Write here, or press / for more" : `Describe ${place.name ?? "this"}`} onSave={() => region.save.now()} onLeave={() => { if (!is_page) app.leave(); else region.save.now(); }} onDrawn={showLive}
+		onAsk={app.options.assistant ? text => { app.asked = `About this in ${place.name ?? place.path}:\n> ${text.replace(/\n/g, "\n> ")}\n\n`; app.setPanel(true); } : undefined}/>;
 }
 
 // The live examples run in the text that is edited too
+const loadLive = async () => { if (!globalThis.lilactDocLive) await import(/* @vite-ignore */ new URL("assets/live.js", app.root).href); };
 function showLive(element) {
-	if (!element.querySelector("[data-live]")) return;
-	if (globalThis.lilactDocLive) globalThis.lilactDocLive.watch(element);
-	else import(/* @vite-ignore */ new URL("assets/live.js", app.root).href).catch(() => {});
+	if (element.querySelector("[data-live]")) loadLive().then(() => globalThis.lilactDocLive.watch(element)).catch(() => {});
 }
 
 /* What is in the page around the text */
@@ -404,6 +603,7 @@ function Tools() {
 	const [state] = STATES[own_state], has_problem = own_state === "conflict" || own_state === "refused";
 	const is_file = Boolean(html.dataset.path);
 	const items = [
+		{ id: "panel", title: app.index.problems?.length ? `What is missing: ${app.index.problems.filter(x => !x.is_minor).length}` : "What is missing", icon: "tasks", run: () => app.setPanel(true) },
 		{ id: "new", title: "New page", icon: "plus", run: () => app.set({ dialog: "new" }) },
 		...is_file ? [
 			{ id: "page", title: "This page", icon: "page", run: () => app.set({ dialog: "page" }) },
@@ -419,6 +619,7 @@ function Tools() {
 	return <>
 		<button type="button" className={`edit-state${has_problem ? " is-problem" : ""}`} data-keep-open hidden={!say} onClick={() => app.set({ dialog: own_state === "conflict" ? "conflict" : "state" })} aria-live="polite">{say}</button>
 		<button type="button" className="edit-toggle" data-keep-open aria-pressed={is_editing} onClick={() => app.setEditing(!is_editing)}><Icon name={is_editing ? "done" : "pen"}/>{is_editing ? "Done" : "Edit"}</button>
+		{app.options.assistant && <button type="button" className="round assistant-button" data-keep-open aria-label="Assistant" title="Assistant" aria-pressed={Boolean(app.has_panel)} onClick={() => app.setPanel(!app.has_panel)}><Icon name="assistant"/>{app.proposals.size > 0 && <small>{app.proposals.size}</small>}</button>}
 		<button type="button" className="round" data-keep-open aria-label="More" aria-haspopup="true" onClick={event => { const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect(); setChosen(0); setMenu({ left: right - 270, top, bottom }); }}><Dots/></button>
 		{menu && <Menu items={items} chosen={chosen} onChoose={setChosen} onPick={x => { setMenu(); x.run(); }} onClose={() => setMenu()} at={menu} is_focused label="More"/>}
 	</>;
@@ -436,8 +637,10 @@ function Dialogs() {
 	const [message, setMessage] = useState(), close = () => { setMessage(); app.set({ dialog: null }); };
 	useEffect(() => { if (dialog) ref.current?.showModal(); }, [dialog]);
 	const act = action => async event => { event.preventDefault(); setMessage(); try { if (await action(Object.fromEntries(new FormData(event.currentTarget)), event) !== false) close(); } catch (error) { setMessage(error.message); } };
+	const { has_panel } = app;
 	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State }[dialog];
 	return <>
+		{has_panel && <Panel app={app}/>}
 		{View && <dialog ref={ref} className="edit-dialog" data-keep-open onClose={close} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
 			<View key={dialog} act={act} close={() => ref.current.close()}/>
 			{message && <p className="problem" role="alert">{message}</p>}
@@ -549,8 +752,10 @@ export async function startEditing({ kind, token, is_asked }) {
 	Lilact.createRoot(tools).render(<Tools/>);
 	Lilact.createRoot(dialogs).render(<Dialogs/>);
 
-	let mode;
-	try { mode = sessionStorage.getItem("lilact-doc-mode"); } catch { /* it isn't allowed */ }
+	let mode, has_panel;
+	try { mode = sessionStorage.getItem("lilact-doc-mode"); has_panel = sessionStorage.getItem("lilact-doc-panel") || new URL(location.href).searchParams.has("code") && sessionStorage.getItem("lilact-doc-assistant-login"); } catch { /* it isn't allowed */ }
 	if (is_asked || mode === "edit" || kind === "server" && mode !== "read") app.setEditing(true);
+	if (has_panel) app.setPanel(true);
+	app.placeProposals();
 	if (is_asked && kind === "site" && !app.files.place && globalThis.navigator.serviceWorker === undefined) app.set({ problem: "This page isn't from a safe address (https), so what you write can't be shown in the other pages." });
 }

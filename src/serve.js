@@ -21,7 +21,7 @@ const typeOf = name => `${TYPES[name.split(".").at(-1).toLowerCase()] ?? "text/p
  */
 export async function serve(getFiles, port = 4400, project, onChange = () => {}) {
 	const clients = new Set;
-	const token = crypto.randomUUID(); // only the pages of this server know it
+	const token = crypto.randomUUID(), nonce = crypto.randomUUID(); // only the pages of this server know them
 	const server = http.createServer((request, response) => {
 		if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(request.headers.host ?? "")) return void response.writeHead(403).end();
 		let name;
@@ -44,8 +44,15 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {})
 			if (files.has(`${name}/index.html`)) return void response.writeHead(302, { Location: `/${name}/` }).end();
 			return void response.writeHead(404, { "Content-Type": "text/html" }).end("<p>There is no such page. <a href=\"/\">Go to the first one</a>.");
 		}
-		response.writeHead(200, { "Content-Type": typeOf(name), "Cache-Control": "no-store" });
-		response.end(file.copy ? fs.readFileSync(file.copy) : project && name.endsWith(".html") ? file.replace("<html ", `<html data-token="${token}" `) : file);
+		const is_page = name.endsWith(".html") && !file.copy, is_edited = is_page && project && file.includes("data-edit=");
+		response.writeHead(200, {
+			"Content-Type": typeOf(name), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+			...is_page && { "Content-Security-Policy": `frame-ancestors 'self'${is_edited ? `; script-src 'self' 'nonce-${nonce}' 'unsafe-eval' blob:; object-src 'none'; base-uri 'self'` : ""}` },
+			...!is_page && /\.js(?:on)?$/.test(name) && { "Cross-Origin-Resource-Policy": "same-origin" }, // another site can't load them as its own scripts
+		});
+		// In the pages that can write, only the scripts of the site run, and none that is in a text
+		const withToken = text => { const end = text.indexOf("</head>"); return text.slice(0, end).replace("<html ", `<html data-token="${token}" `).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) + text.slice(end); };
+		response.end(file.copy ? fs.readFileSync(file.copy) : is_edited ? withToken(file) : file);
 	});
 
 	// What the editor asks for. Another site can't do it: it doesn't know the token, and it can't send this header.
@@ -57,9 +64,9 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {})
 			let size = 0;
 			for await (const x of request) { if ((size += x.length) > 1e8) return send(413, { error: "It is too large." }); parts.push(x); }
 			const { action, ...options } = JSON.parse(Buffer.concat(parts).toString("utf8"));
-			if (!["read", "write", "remove", "rename", "add"].includes(action)) return send(400, { error: "It isn't known." });
+			if (!["read", "write", "remove", "rename", "add", "find"].includes(action)) return send(400, { error: "It isn't known." });
 			const result = project[action](options);
-			if (action !== "read") await onChange(options.path);
+			if (action !== "read" && action !== "find") await onChange(options.path);
 			send(200, result);
 		}
 		catch (error) { send(error.status ?? 500, { error: error.message, text: error.text }); }

@@ -67,7 +67,10 @@ export const placeOfComment = (code, begin) => begin < 0
 
 /** Adds a comment to what begins at a place of a file. */
 export function addComment(code, begin, text) {
-	const at = placeOfComment(code, begin), indent = indentAt(code, at), end = endOf(code);
+	const at = placeOfComment(code, begin);
+	// What isn't at the beginning of its line, like in ({ size }: { size: number }), gets it before itself
+	if (code.slice(code.lastIndexOf("\n", at - 1) + 1, at).trim()) return `${code.slice(0, at)}/** ${text.trim().replace(/\s+/g, " ").replace(/\*\//g, "*\\/")} */ ${code.slice(at)}`;
+	const indent = indentAt(code, at), end = endOf(code);
 	const lines = text.trim().split("\n");
 	const comment = lines.length === 1 ? `/** ${lines[0].replace(/\*\//g, "*\\/")} */` : writeComment("/** */", text, indent).replace(/\r?\n/g, end);
 	return `${code.slice(0, at)}${comment}${end}${indent}${code.slice(at)}`;

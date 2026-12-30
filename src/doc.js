@@ -25,7 +25,7 @@ export const KINDS = { component: "Components", hook: "Hooks", function: "Functi
  * @returns {object} The pages, the modules with their entries, and `find(name)`, `parse(markdown, path)` and `linkFor(href, path)`.
  */
 export function readDoc({ resolver, entries = [], pages = [], readme, name = "Documentation", version, description, repository, math = true, sort = "kind", warn = () => {}, ...options }) {
-	const doc = { name, version, description, repository, options, warnings: [] };
+	const doc = { name, package_name: options.package_name, version, description, repository, options, warnings: [] };
 	const parse = makeParser(math);
 	const report = message => { doc.warnings.push(message); warn(message); };
 
@@ -98,7 +98,10 @@ export function readDoc({ resolver, entries = [], pages = [], readme, name = "Do
 }
 
 function withFinders(doc) {
-	doc.find = name => doc.names.get(name) ?? doc.names.get(name.replace(/\(\)$/, "")) ?? doc.names.get(name.replace(/^[\w-]+\./, ""));
+	doc.find = written => {
+		const name = written.replace(/^.*!/, "").replace(/#(?=\w)/, "."); // package!Name#member, as in TSDoc
+		return doc.names.get(name) ?? doc.names.get(name.replace(/\(\)$/, "")) ?? doc.names.get(name.replace(/^[\w-]+\./, "")) ?? doc.names.get(name.replace(/\.\w+$/, "")); // or what it is a part of
+	};
 	doc.linkFor = (href, from) => linkFor(doc, href, from);
 	return doc;
 }

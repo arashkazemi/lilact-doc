@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { makeZip } from "../src/edit/zip.js";
 import { openFiles } from "../src/files.js";
+import { serve } from "../src/serve.js";
 import { versionOf } from "../src/write.js";
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
@@ -53,4 +55,37 @@ test("ZIP files", { skip: spawnSync("python3", ["--version"]).error && "Python i
 	fs.writeFileSync(file, Buffer.from(await makeZip(new Map([["docs/ä.md", "One ü"], ["b.png", new Uint8Array([1, 2, 3])]])).arrayBuffer()));
 	const read = "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip(),[(x,z.read(x).hex()) for x in z.namelist()])";
 	assert.equal(execFileSync("python3", ["-c", read, file], { encoding: "utf8" }).trim(), "None [('docs/ä.md', '4f6e6520c3bc'), ('b.png', '010203')]");
+});
+
+test("the server answers only its own pages", async () => {
+	const root = folder();
+	fs.writeFileSync(path.join(root, "a.md"), "One");
+	const files = new Map([["index.html", "<html data-edit=\"server\">\n<head><script>1</script></head><body><script>2</script></body></html>"], ["assets/a.js", "1"]]);
+	const server = await serve(() => files, 4950, openFiles(root));
+	try {
+		const page = await fetch(server.address), text = await page.text(), token = text.match(/data-token="([^"]+)"/)[1];
+		const ask = (headers, body = { action: "read", path: "a.md" }) => fetch(`${server.address}lilact-doc-api`, { method: "POST", headers, body: JSON.stringify(body) });
+		assert.equal((await ask({})).status, 403);
+		assert.equal((await ask({ "x-lilact-doc": "other" })).status, 403);
+		assert.deepEqual(await (await ask({ "x-lilact-doc": token })).json(), { text: "One" });
+		assert.equal((await ask({ "x-lilact-doc": token }, { action: "picture", path: "a.md" })).status, 400);
+		assert.equal((await ask({ "x-lilact-doc": token }, { action: "constructor" })).status, 400);
+		const status = host => new Promise(resolve => http.get({ host: "127.0.0.1", port: new URL(server.address).port, path: "/", headers: { host } }, x => { x.resume(); resolve(x.statusCode); }));
+		assert.equal(await status("evil.example"), 403);
+		const policy = page.headers.get("content-security-policy"), nonce = policy.match(/'nonce-([^']+)'/)[1];
+		assert.match(policy, /frame-ancestors 'self'/);
+		assert.ok(text.includes(`<script nonce="${nonce}">1`) && text.includes("<body><script>2"));
+		assert.equal((await fetch(`${server.address}assets/a.js`)).headers.get("cross-origin-resource-policy"), "same-origin");
+		assert.equal(page.headers.get("access-control-allow-origin"), null);
+	}
+	finally { server.close(); }
+});
+
+test("where a name is used", () => {
+	const root = folder(), files = openFiles(root), write = (name, text) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), text); };
+	write("src/a.js", "one\nadd(1);\nadding"); write("test/a.test.js", "add"); write(".env.js", "add"); write("node_modules/a/a.js", "add"); write("secret.js", "add"); write(".gitignore", "secret.js\n");
+	const names = () => files.find({ name: "add" }).found.map(x => `${x.path}:${x.line}`);
+	assert.deepEqual(names(), ["test/a.test.js:1", "secret.js:1", "src/a.js:2"].sort((a, b) => Number(b.startsWith("test")) - Number(a.startsWith("test"))));
+	if (!spawnSync("git", ["init", "-q"], { cwd: root }).error) assert.deepEqual(names(), ["test/a.test.js:1", "src/a.js:2"]);
+	assert.equal(status(() => files.find({ name: "a.*" })), 400);
 });

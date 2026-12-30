@@ -10,6 +10,7 @@ Makes a documentation site from the code and the Markdown files of a project.
   npx lilact-doc [folder]             writes the site into the folder "site"
   npx lilact-doc --watch              shows it in the browser, and follows every change
   npx lilact-doc --edit               opens it for writing: the pages, and the comments of the code
+  npx lilact-doc --check              tells what isn't described, and fails if something is wrong
   npx lilact-doc --eject <template>   copies a template into "doc-theme", to change it
 
 Nothing has to be configured. These are for what should be different, and can also be in lilact-doc.json:
@@ -27,7 +28,7 @@ Nothing has to be configured. These are for what should be different, and can al
 
   --editor                puts the editor into the site, see the README
 
-  --no-code, --no-math, --no-search, --no-pwa, --no-live      leave a part out
+  --no-code, --no-math, --no-search, --no-pwa, --no-live, --no-assistant   leave a part out
 `;
 
 const string = { type: "string" }, list = { type: "string", multiple: true }, flag = { type: "boolean" };
@@ -37,12 +38,12 @@ let values, positionals;
 try {
 	({ values, positionals } = parseArgs({
 		allowPositionals: true, allowNegative: true,
-		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, edit: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
 	}));
 }
 catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }
 
-const { watch: is_only_shown, edit: is_editing = false, help, version, eject, port, ...given } = values;
+const { watch: is_only_shown, edit: is_editing = false, check: is_checking = false, help, version, eject, port, ...given } = values;
 const is_watching = is_only_shown || is_editing;
 if (help) { console.log(HELP); process.exit(); }
 if (version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(); }
@@ -66,6 +67,15 @@ try {
 		const file = ejectTemplate(findProject(folder, given), eject);
 		console.log(`\n  ${path.relative(process.cwd(), file)} is ready to be changed.\n`);
 		process.exit();
+	}
+	if (is_checking) {
+		const project = findProject(folder, given), { problems, described, count } = makeSite(project, { warn }).check();
+		const wrong = problems.filter(x => x.is_wrong), missing = problems.filter(x => x.is_missing && !x.is_minor);
+		const show = list => list.map(x => `    ${x.path}${x.line ? `:${x.line}` : ""}${x.name ? `  ${x.name}` : ""}\n      ${x.message}`).join("\n");
+		if (wrong.length) console.log(`\n  Wrong:\n${show(wrong)}`);
+		if (missing.length) console.log(`\n  Missing:\n${show(missing)}`);
+		console.log(`\n  ${project.name}: ${count ? `${described} of ${count} described, ` : ""}${wrong.length || "nothing"} wrong\n`);
+		process.exit(wrong.length ? 1 : 0);
 	}
 	if (!is_watching) {
 		const { project, files, summary } = make();

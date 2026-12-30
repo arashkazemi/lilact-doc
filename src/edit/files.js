@@ -7,12 +7,13 @@ import { joinChanges, versionOf } from "../write.js";
 
 /** @returns {Promise<IDBDatabase>} */
 const database = () => new Promise((resolve, reject) => {
-	const request = indexedDB.open("lilact-doc", 1);
-	request.onupgradeneeded = () => { for (const x of ["drafts", "shown", "folders"]) request.result.createObjectStore(x); };
+	const request = indexedDB.open("lilact-doc", 2);
+	request.onupgradeneeded = () => { for (const x of ["drafts", "shown", "folders", "proposals"]) if (!request.result.objectStoreNames.contains(x)) request.result.createObjectStore(x); };
 	request.onsuccess = () => resolve(request.result);
 	request.onerror = () => reject(request.error);
 });
-const ask = async (store, mode, action) => {
+/** Asks the database of this browser. Without one, like in some private windows, there is no answer. */
+export const ask = async (store, mode, action) => {
 	const opened = await (ask.opened ??= database().catch(() => undefined)); // a private window can be without one
 	if (!opened) return;
 	return new Promise((resolve, reject) => {
@@ -42,6 +43,7 @@ export class ServerFiles {
 	async read(path) { return (await this.#ask("read", { path })).text ?? undefined; }
 	write(path, text, base) { return this.#ask("write", { path, text, version: base === undefined ? null : versionOf(base) }); }
 	remove(path, base) { return this.#ask("remove", { path, version: versionOf(base) }); }
+	async find(name) { return (await this.#ask("find", { name })).found; }
 	async add(path, blob) { return (await this.#ask("add", { path, content: await toBase64(blob) })).path; }
 }
 const toBase64 = blob => new Promise((resolve, reject) => { const reader = new FileReader; reader.onload = () => resolve(reader.result.split(",")[1]); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob); });

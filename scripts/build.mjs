@@ -1,5 +1,6 @@
 /*
-	Makes dist/editor.js, with the templates, the styles and KaTeX in it. Only lilact stays outside.
+	Makes dist/editor.js, with the templates, the styles and KaTeX in it, and dist/assistant.js. What both of them need is in a third file. Only
+	lilact stays outside.
 */
 
 import esbuild from "esbuild";
@@ -27,9 +28,10 @@ const theme = {
 	},
 };
 
+for (const x of fs.existsSync(path.join(root, "dist")) ? fs.readdirSync(path.join(root, "dist")) : []) if (x.endsWith(".js")) fs.rmSync(path.join(root, "dist", x));
 const result = await esbuild.build({
-	entryPoints: [path.join(root, "src/edit/index.js")], outfile: path.join(root, "dist/editor.js"),
-	bundle: true, format: "esm", minify: !process.argv.includes("--development"), target: ["chrome123", "firefox128", "safari17.5"], legalComments: "none", charset: "utf8", metafile: true,
+	entryPoints: { editor: path.join(root, "src/edit/index.js"), assistant: path.join(root, "src/assistant/index.js") }, outdir: path.join(root, "dist"),
+	splitting: true, chunkNames: "shared-[hash]", bundle: true, format: "esm", minify: !process.argv.includes("--development"), target: ["chrome123", "firefox128", "safari17.5"], legalComments: "none", charset: "utf8", metafile: true,
 	external: ["lilact"], plugins: [theme], jsx: "transform", jsxFactory: "Lilact.createElement", jsxFragment: "Lilact.Fragment",
 	banner: { js: "/* lilact-doc, the editor. BSD-2-Clause. With KaTeX, MIT. */" },
 });
@@ -37,6 +39,8 @@ fs.mkdirSync(path.join(root, "dist/katex/fonts"), { recursive: true });
 for (const [, x] of katex_css.matchAll(/url\((fonts\/[^)]+)\)/g)) fs.copyFileSync(path.join(katex, x), path.join(root, "dist/katex", x));
 
 const { gzipSync } = await import("node:zlib");
-const code = fs.readFileSync(path.join(root, "dist/editor.js"));
-console.log(`dist/editor.js: ${code.length} bytes, ${gzipSync(code).length} with gzip`);
-if (process.argv.includes("--sizes")) console.log(Object.entries(Object.values(result.metafile.outputs)[0].inputs).map(([x, { bytesInOutput }]) => [bytesInOutput, x]).sort(([a], [b]) => b - a).slice(0, 20).map(x => x.join("\t")).join("\n"));
+for (const x of fs.readdirSync(path.join(root, "dist")).filter(x => x.endsWith(".js"))) {
+	const code = fs.readFileSync(path.join(root, "dist", x));
+	console.log(`dist/${x}: ${code.length} bytes, ${gzipSync(code).length} with gzip`);
+}
+if (process.argv.includes("--sizes")) console.log(Object.values(result.metafile.outputs).flatMap(x => Object.entries(x.inputs)).map(([x, { bytesInOutput }]) => [bytesInOutput, x]).sort(([a], [b]) => b - a).slice(0, 20).map(x => x.join("\t")).join("\n"));

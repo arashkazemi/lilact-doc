@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { placesOf } from "./code.js";
+import { checkDoc } from "./check.js";
 import { createIndex, drawApp, drawSite, readDoc } from "./site.js";
 
 const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,7 +26,7 @@ export function parseJSON(text) {
 const readJSON = file => { try { return parseJSON(fs.readFileSync(file, "utf8")); } catch (error) { if (isFile(file)) throw new Error(`${path.basename(file)} can't be read: ${error.message}`); } };
 
 const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, pwa: true, live: true, editor: false };
-const KNOWN = "out editor name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries $schema".split(" ");
+const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries $schema".split(" ");
 const CONFIGS = ["lilact-doc.json", "typedoc.json", "typedoc.jsonc", ".config/typedoc.json"];
 
 /** The options of a folder: the ones that are given, then the ones of its files, then what is found. */
@@ -230,8 +231,9 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 		for (const [name, code] of parts) files.set(`assets/source/${name}`, code);
 
 		const colors = fs.readFileSync(path.join(own, "src/highlight.js"), "utf8").replace(/^export /gm, "");
-		files.set("assets/live.js", `${colors}\n${themeFile("live.js")}`);
-		files.set("assets/live.html", themeFile("live.html").replace("/* IMPORTS */", () => JSON.stringify({ imports })).replace("/* SETTINGS */", () => JSON.stringify({ name, entry: parts.size ? entry : undefined })));
+		const settings = { imports, name, entry: parts.size ? entry : undefined, sources: [...parts.keys()] };
+		files.set("assets/live.js", `${colors}\n${themeFile("live.js").replace("/* SETTINGS */", () => JSON.stringify(settings))}`);
+		files.set("assets/live.html", themeFile("live.html"));
 	}
 	if (can_edit) addEditor();
 	for (const x of site.assets) {
@@ -248,18 +250,22 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 		for (const [name, x] of drawApp(doc, [...files.keys()], is_editing ? "edit" : hash.digest("hex").slice(0, 12), { ...options, is_editing })) files.set(name, x);
 	}
 	else for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace(/<link rel="manifest"[^>]*>\n/, ""));
-	return { files, doc };
+	return { files, doc, check };
+
+	function check() { return checkDoc(doc, { hasFile: x => fs.existsSync(path.resolve(root, x)) }); }
 
 	function addEditor() {
 		const local = code => code.replace(/(\bfrom\s*|\bimport\s*)(["'])lilact\2/g, "$1$2./lilact/lilact.min.js$2");
 		files.set("assets/lilact/lilact.min.js", { copy: path.join(path.dirname(require.resolve("lilact")), "lilact.min.js") });
-		files.set("assets/editor.js", local(fs.readFileSync(path.join(own, "dist/editor.js"), "utf8")));
+		const { published, ...wanted } = typeof options.assistant === "object" ? options.assistant ?? {} : { published: options.assistant };
+		const has_assistant = options.assistant !== false && Boolean(is_editing || published); // in a published site, only if it is asked for
+		for (const x of fs.readdirSync(path.join(own, "dist")).filter(x => x.endsWith(".js") && (has_assistant || x !== "assistant.js"))) files.set(`assets/${x}`, local(fs.readFileSync(path.join(own, "dist", x), "utf8")));
 		files.set("assets/editor-worker.js", local(fs.readFileSync(path.join(own, "src/edit/worker.js"), "utf8")));
 		files.set("assets/dom.js", fs.readFileSync(path.join(own, "src/dom.js"), "utf8"));
 		files.set("assets/edit.css", [themeFile("edit.css"), theme("edit.css")].filter(Boolean).join("\n\n"));
-		files.set("assets/edit-index.json", JSON.stringify(createIndex(doc)));
+		files.set("assets/edit-index.json", JSON.stringify({ ...createIndex(doc), ...check() }));
 
-		const { root: _, out, config_file, theme: folder, sources: __, options: { theme: ___, config, ...rest }, ...facts } = { ...project, options };
+		const { root: _, out, config_file, theme: folder, sources: __, options: { theme: ___, config, ...rest }, ...facts } = { ...project, options: { ...options, assistant: has_assistant && wanted } };
 		for (const [name, x] of sources) if (x === undefined) sources.delete(name);
 		files.set("assets/edit-files.json", JSON.stringify({ project: { ...facts, entries: doc.entries ?? project.entries }, options: rest, files: Object.fromEntries(sources), theme: own_theme }));
 	}

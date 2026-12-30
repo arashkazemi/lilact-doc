@@ -13,6 +13,8 @@ That's all. It writes the site into the folder `site`, and you can put it on any
 - **Your code and your texts together.** It reads what your package exports, with its comments and types, and your `README.md` and `docs` folder.
 - **Templates in JSX.** Every part of the page is a small component, and you can replace any of them. They are drawn while the site is made, so the pages need no framework.
 - **An editor in the finished page.** `npx lilact-doc --edit` opens the site for writing: the pages, the formulas, and also the comments of your code.
+- **An assistant**, if you want one, with the model of your choice. It reads your code, tries its examples, and proposes texts. You accept or refuse each of them.
+- **It tells what isn't described**, and which links, parameters and names are wrong.
 - **Live examples.** The examples can run in the page, and the readers can change them there.
 - **A good search**, also on phones. It understands small mistakes, and needs no server.
 - **Formulas**, with KaTeX, and chemistry too.
@@ -78,6 +80,10 @@ The texts in the pages of the API come from the comments of your code, and they 
 
 Only the text inside `/** */` is changed. The code, the style of the comment and the lines that you haven't changed stay as they are, so you see in git only what you have written. The tags are below the text, like `@param size - How large it is`, and `/` offers the parameters that aren't described yet.
 
+### What isn't described
+
+<kbd>⋯</kbd> and *What is missing* opens a list with everything that has no description yet, and with what is wrong: links that lead nowhere, and parameters that the code doesn't have any more. Each line leads to its place. The [command](#checking-it) shows the same list.
+
 ### The keys
 
 | Key | |
@@ -109,7 +115,93 @@ mkdir notes && cd notes
 npx lilact-doc --edit
 ```
 
-The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, and only for its own pages.
+The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, and only for its own pages. See also [what keeps it safe](#what-keeps-it-safe).
+
+## The assistant
+
+Most of the small packages have good code and almost no documentation. An assistant can write the first version of it, and you decide what stays. Press the button with the bubble while you are [editing](#writing-in-the-browser).
+
+![The assistant at the side, and a text that it proposes](pictures/assistant.png)
+
+1. **Connect a model.** With [OpenRouter](https://openrouter.ai) you choose a model and press *Connect to OpenRouter*. It asks you there, and brings you back. You need no key, and you can set a limit for the costs there.
+2. **Tell what should be written**, or press *Write* beside something that isn't described. You can also select a text and ask about it.
+3. **Decide.** Each proposal appears at its place in the page, with what is new and what goes away. *Accept* saves it into the file, *Accept and edit* lets you go on writing there, and *Refuse* forgets it.
+
+It looks at your pages, at the code and at where a name is used, mostly in the tests. It runs its examples before it proposes them, so an example that fails doesn't come to you. You can go to other pages and write while it works. The proposals wait in your browser, also after you close it.
+
+**It only works while the page is open.** The page itself talks to the provider, and your server knows nothing about it. If you press *Stop*, or close the tab, it ends.
+
+A small model often makes things up, so choose a good one, and read what you accept. Below the text you see what it has cost so far, if the provider tells it.
+
+### Your own rules
+
+```json
+{
+  "assistant": {
+    "model": "the/model",
+    "instructions": "Write in British English. Call the users \"readers\". Don't give examples for the hooks."
+  }
+}
+```
+
+Both can be left out. The `model` is only written into the form, and you can change it there. `"assistant": false` turns all of it off, and then nothing of it is loaded.
+
+### Other providers
+
+*Use a key or another address* takes everything that understands the same requests as OpenAI (`/chat/completions`, with tools):
+
+| | Address |
+|---|---|
+| OpenRouter, with a key | `https://openrouter.ai/api/v1` |
+| Anthropic | `https://api.anthropic.com/v1` |
+| Google | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Ollama, on your computer | `http://localhost:11434/v1`, without a key |
+| LM Studio, on your computer | `http://localhost:1234/v1`, without a key. Turn on *CORS* in its server |
+
+With the last two, nothing leaves your computer. OpenRouter is the one that it is made for. The others are new, and can have their own surprises.
+
+**Some providers don't answer to a page**, like the one of OpenAI. Then a small proxy on your computer can ask them for the page. The key stays there, so the page doesn't have it at all:
+
+```js
+// proxy.mjs
+import http from "node:http";
+
+const provider = "https://api.openai.com/v1", page = "http://localhost:4400"; // the address of lilact-doc
+
+http.createServer(async (request, response) => {
+	if (request.headers.origin !== page) return response.writeHead(403).end(); // nobody else can use your key
+	const headers = { "Access-Control-Allow-Origin": page, "Access-Control-Allow-Headers": "authorization, content-type" };
+	if (request.method === "OPTIONS") return response.writeHead(204, headers).end();
+	const stop = new AbortController;
+	response.on("close", () => stop.abort());
+	try {
+		let body = "";
+		for await (const x of request.setEncoding("utf8")) body += x;
+		const answer = await fetch(provider + request.url, {
+			method: request.method, body: body || undefined, signal: stop.signal,
+			headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.KEY}` },
+		});
+		response.writeHead(answer.status, { ...headers, "Content-Type": answer.headers.get("content-type") });
+		for await (const x of answer.body) response.write(x);
+		response.end();
+	}
+	catch { response.destroy(); }
+}).listen(4401, "127.0.0.1");
+```
+
+Start it with `KEY=… node proxy.mjs`, and use the address `http://localhost:4401` without a key.
+
+### What keeps it safe
+
+- **What is sent.** What the assistant reads goes to the provider: the texts, the comments and the code of what you ask about, and the lines where a name is used. What git ignores is left out when it looks where a name is used. If your code is private, choose a provider that you trust with it, or a model on your computer.
+- **The key** is only in your browser, and is only sent to the address that you gave. It is forgotten when you close the tab, unless you choose *Remember it in this browser*. An address without `https` is only possible on your own computer.
+- **It can only propose.** It can't save, remove or rename anything, or change the code. Only texts and comments are changed, and only after you accept them.
+- **Files can have a text that misleads a model.** So it can't propose anything that runs or loads something from elsewhere, like scripts, or pictures from other addresses. When it tries an example, the example is closed off: it can't see the page, your files or the key, and it can't send anything away.
+- **The live examples** run in closed frames while the site can be edited, whoever has written them. With `--edit`, a script in a Markdown file doesn't run either.
+
+### In a published site
+
+If a [published site can be edited](#an-editor-in-the-published-site), the assistant can be there too, with `"assistant": { "published": true }`. The readers use their own connection, and what is accepted stays in their browser.
 
 ## An editor in the published site
 
@@ -206,6 +298,8 @@ The readers can change it, and see the result while they are typing. The state s
 { "libraries": { "chart.js": "https://esm.sh/chart.js", "my-data": "docs/data.js" } }
 ```
 
+  This is also needed for the libraries that your own package imports, if its examples should run. When such a library uses React, let it use the one of the page: `"https://esm.sh/@radix-ui/react-dialog?external=react,react-dom"`.
+
 - `live fixed` shows an example that can't be changed, and `live hide` shows only its result.
 
 Each example has its own frame, so it can't disturb the page. They run with Lilact, which is about 70 KB and is loaded only in the pages that have an example. Browsers allow them only when the page comes from a server, and not when a file is opened from the disk.
@@ -259,6 +353,20 @@ import { useState } from "react";
 ```
 
 **Beside the file.** The text of `Button.md` is added to the page of `Button.tsx`. It is a good place for long explanations, live examples and formulas.
+
+## Checking it
+
+```bash
+npx lilact-doc --check
+```
+
+It lists what isn't described yet, and what is wrong: links that lead nowhere, parameters and props that the code doesn't have, and names in `{@link}` that don't exist. If something is wrong, the command fails, so it can be one of your tests:
+
+```json
+{ "scripts": { "test": "node --test && lilact-doc --check" } }
+```
+
+What is only missing doesn't fail.
 
 ## The style and the templates
 
@@ -375,6 +483,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `live` | ● | The live examples | `true` |
 | `pwa` | ● | Reading without a connection | `true` |
 | `editor` | ● | [Editing the published site](#an-editor-in-the-published-site). `--edit` doesn't need it | `false` |
+| `assistant` | ● | [The assistant](#the-assistant): `false`, or its `model`, `instructions` and `published` | only with `--edit` |
 
 The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, and `--help`.
 
@@ -463,13 +572,34 @@ const { pages, modules } = createIndex(readDoc({ resolver, pages: ["docs/start.m
 pages[0].headings; // [{ id: "install", text: "Install", level: 2 }]
 ```
 
+`checkDoc(doc)` gives what isn't described and what is wrong, with its place, as `{ problems, described, count }`.
+
 `npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange)` of `lilact-doc/node`.
 
-## What comes next
+### The assistant in your own program
 
-- **0.3**: notebooks, where the examples of a page work together, and an assistant that can read and write the pages with a model of your choice.
+Its tools work with everything that can read a file and show a proposal:
 
-They will be off until you turn them on.
+```js
+import { applyProposal, createTools, RULES, runAssistant } from "lilact-doc/assistant";
+
+const host = {
+	readDoc: () => readDoc({ resolver: path => files[path], entries: ["src/index.tsx"] }),
+	read: async path => files[path],
+	propose: proposal => { proposals.push(proposal); },
+};
+await runAssistant({
+	connection: { address: "https://openrouter.ai/api/v1", model: "the/model", key },
+	messages: [{ role: "system", content: RULES }, { role: "user", content: "Describe what is missing." }],
+	tools: createTools(host),
+	signal, // stops it
+	onEvent: event => console.log(event),
+});
+
+for (const [path, text] of await applyProposal(proposals[0], host)) files[path] = text;
+```
+
+A proposal has a `title` and `edits`, with the text `before` and `after`. With `host.find(name)` the model sees where a name is used, and with `host.tryExample(code)` its examples are tried. That one should run them where they can't do any harm.
 
 ## License
 

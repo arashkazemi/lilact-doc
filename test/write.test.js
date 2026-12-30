@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { textOf } from "../src/comments.js";
+import { changeParts, textOf } from "../src/comments.js";
 import { addComment, addModuleComment, changeComment, joinChanges, writeComment } from "../src/write.js";
 
 const change = (code, text) => { const begin = code.indexOf("/*"); return changeComment(code, { begin, end: code.indexOf("*/") + 2 }, text); };
@@ -43,4 +43,19 @@ test("changes at different places are joined", () => {
 	assert.equal(joinChanges(base, "a\nB\nc\nd\ne", "a\nb\nC\nd\ne"), undefined);
 	assert.equal(joinChanges(base, "a\nB\nc\nd\ne", "a\nX\nc\nd\ne"), undefined);
 	assert.equal(joinChanges(base, base, "x"), "x");
+});
+
+test("parts of a comment are changed, and the others stay", () => {
+	assert.equal(changeParts("", { text: "One.", params: { b: "B", a: "A" }, returns: "c", examples: ["f(1);"] }, ["a", "b"]), "One.\n\n@param a - A\n@param b - B\n@returns c\n\n@example\nf(1);");
+	const old = "One.\n\n@param {string} [a=1] - old\n@throws x\n@since 2\n\n@example\n1\n@see y\n\n@todo z";
+	assert.equal(changeParts(old, { params: { a: "new", c: "C" } }, ["a", "c"]), old.replace("- old", "- new\n@param c - C"));
+	assert.equal(changeParts(old, { text: "Two." }), old.replace("One.", "Two."));
+	assert.equal(changeParts("@return {number} old", { returns: "new" }), "@return {number} new");
+	assert.equal(changeParts("One.\n\n```js\n@param\n```", { params: { a: "A" } }), "One.\n\n```js\n@param\n```\n\n@param a - A");
+	assert.equal(changeParts("One.\n\n@example\na\n\n@example\nb\n\n@since 1", { examples: ["c"] }), "One.\n\n@example\nc\n\n@since 1");
+});
+
+test("a comment inside of a line", () => {
+	const code = "const A = ({ b }: { b: number }) => 1;";
+	assert.equal(addComment(code, code.indexOf("b: number"), "How\nmany."), "const A = ({ b }: { /** How many. */ b: number }) => 1;");
 });
