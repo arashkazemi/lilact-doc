@@ -3,7 +3,7 @@
 */
 
 import Lilact from "lilact";
-import { headingsOf, KINDS, readDoc, textOfBlocks, uniqueSlug } from "./doc.js";
+import { createIndex, headingsOf, KINDS, readDoc, textOfBlocks, uniqueSlug } from "./doc.js";
 import { escapeAttribute, escapeText } from "./dom.js";
 import { highlight } from "./highlight.js";
 import { drawMath as drawWithKaTeX } from "./math.js";
@@ -17,6 +17,17 @@ export const useSite = () => Lilact.useContext(Site);
 
 /** HTML that is put into the page as it is. The parts of an element can be in several ones. */
 export const Raw = ({ html, from }) => Lilact.createElement("lilact-raw", { "data-html": html, "data-from": from });
+
+/**
+ * Marks a text that can be edited, if the editor is turned on: `of` is an entry, a module, or a parsed Markdown file.
+ */
+export function Editable({ of: item, children }) {
+	const { doc, options } = useSite();
+	if (!options.editor) return children;
+	const { path, begin, end } = item.blocks ? { path: item.path } : item.comment ?? item.position ?? (item.source ? { path: item.source.path, begin: item.source.begin } : { path: item.path, begin: -1 });
+	const place = { path, begin, end, version: doc.versionOf(path), name: item.name, kind: item.kind ?? (item.entries ? "module" : undefined), params: item.signatures?.[0]?.params.map(x => x.name).filter(x => /^[\w$]+$/.test(x)) };
+	return Lilact.createElement("div", { className: "editable-text", "data-place": JSON.stringify(place) }, children);
+}
 
 const unescapeAttribute = text => text.replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
@@ -34,7 +45,7 @@ let theme_count = 0;
 function loadTheme(theme, base) {
 	const folder = `/@lilact-doc/${++theme_count}/`;
 	const outer = Lilact.resolver;
-	Lilact.importObjectPaths["lilact-doc"] = { useSite, Raw, KINDS, highlight, parseInline, plainText, uniqueSlug };
+	Lilact.importObjectPaths["lilact-doc"] = { useSite, Raw, Editable, KINDS, highlight, parseInline, plainText, uniqueSlug };
 	Lilact.resolver = path => {
 		if (!path.startsWith(folder)) return outer?.(path);
 		const name = path.slice(folder.length);
@@ -49,6 +60,65 @@ function loadTheme(theme, base) {
 }
 
 /**
+ * Loads the templates, and gives the function that draws with them.
+ *
+ * @param {object} doc - From {@link readDoc}.
+ * @param {object} files - Where the templates come from: `theme` and `base` give the source of a file by its name.
+ * @param {object} [options] - The ones of the configuration.
+ * @param {(path: string, root: string) => string} [assetOf] - Gives the address of a file of the project.
+ */
+export function makeDrawer(doc, { theme = () => {}, base }, options = {}, assetOf = (path, root) => `${root}assets/files/${encodeURI(path)}`) {
+	const templates = loadTheme(theme, base);
+	const drawFormula = options.drawMath ?? drawWithKaTeX;
+
+	doc.sourceLink = ({ path, line }) => {
+		if (options.disableSources) return;
+		if (options.sourceLinkTemplate) return options.sourceLinkTemplate.replace("{path}", path).replace("{line}", line).replace("{gitRevision}", options.gitRevision ?? "HEAD");
+		return doc.repository && `${doc.repository.url}/blob/${options.gitRevision ?? doc.repository.branch ?? "HEAD"}/${doc.repository.folder ? `${doc.repository.folder}/` : ""}${path}#L${line}`;
+	};
+
+	/** Everything that the templates of a page can ask for. */
+	function siteOf(page) {
+		const root = "../".repeat(page.href.split("/").length - 1);
+		return {
+			doc, options, root, page: { options, slugs: new Map, headings: [], ...page },
+			url: x => x.startsWith(`${page.href}#`) ? x.slice(page.href.length) : /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(x) ? x : root + x,
+			asset: (x, from) => assetFor(x, from, root),
+			drawMath: drawFormula,
+		};
+	}
+
+	/** Draws an element in a site of {@link siteOf}. */
+	const drawIn = (site, element) => finish(draw(Lilact.createElement(Site, { value: site }, element)), site);
+
+	return { templates, siteOf, drawIn };
+
+	function assetFor(src, from, root) {
+		if (/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(src)) return src;
+		let path = src.replace(/[?#].*$/, "");
+		try { path = decodeURI(path); } catch { /* it has a % that is only a % */ }
+		const target = path.startsWith("/") ? path.slice(1) : Lilact.joinPaths(from ?? "", path);
+		if (target.startsWith("..")) return src;
+		return assetOf(target, root);
+	}
+
+	// Puts the raw parts in their places, and gives them the addresses of the site
+	function finish(html, site) {
+		return html.replace(/<lilact-raw data-html="([^"]*)"(?: data-from="([^"]*)")?><\/lilact-raw>/g, (_, text, from) => {
+			text = unescapeAttribute(text);
+			if (from === undefined) return text;
+			return text.replace(/(<[a-z][^<>]*?\s)(src|href|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (all, before, name, value = "", value2) => {
+				value ||= value2 ?? "";
+				if (!value || name.toLowerCase() === "srcset" && /[\s,]/.test(value)) return all;
+				if (name.toLowerCase() !== "href") return `${before}${name}="${escapeAttribute(assetFor(value, from, site.root))}"`;
+				const { href, is_external } = doc.linkFor(value, from);
+				return `${before}${name}="${escapeAttribute(href === undefined ? value : is_external || href.startsWith("#") ? href : site.url(href))}"`;
+			});
+		});
+	}
+}
+
+/**
  * Draws all the pages.
  *
  * @param {object} doc - From {@link readDoc}.
@@ -58,36 +128,23 @@ function loadTheme(theme, base) {
  * the ones of the project that should be copied into `assets/files`.
  */
 export function drawSite(doc, { theme = () => {}, base }, options = {}) {
-	const templates = loadTheme(theme, base);
 	const files = new Map, assets = new Set;
-	const drawFormula = options.drawMath ?? drawWithKaTeX;
+	const drawer = makeDrawer(doc, { theme, base }, options, (path, root) => { assets.add(path); return `${root}assets/files/${encodeURI(path)}`; });
+	const { templates, siteOf, drawIn } = drawer;
 	const h = Lilact.createElement;
 	let has_math = false, is_live = false;
-
-	doc.sourceLink = ({ path, line }) => {
-		if (options.disableSources) return;
-		if (options.sourceLinkTemplate) return options.sourceLinkTemplate.replace("{path}", path).replace("{line}", line).replace("{gitRevision}", options.gitRevision ?? "HEAD");
-		return doc.repository && `${doc.repository.url}/blob/${options.gitRevision ?? doc.repository.branch ?? "HEAD"}/${doc.repository.folder ? `${doc.repository.folder}/` : ""}${path}#L${line}`;
-	};
 
 	const places = [...doc.pages.filter(x => !x.front.hidden), ...doc.modules.map(x => ({ href: x.href, label: x.name }))];
 
 	function drawPage({ href, title, summary, label, content, editPath, ids = [] }) {
-		const root = "../".repeat(href.split("/").length - 1);
-		const page = { href, options, slugs: new Map(ids.map(x => [x.toLowerCase(), 1])), headings: [], label };
-		const site = {
-			doc, options, page, root,
-			url: x => x.startsWith(`${href}#`) ? x.slice(href.length) : /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(x) ? x : root + x,
-			asset: (x, from) => assetFor(x, from, root),
-			drawMath: drawFormula,
-		};
-		const within = element => finish(draw(h(Site, { value: site }, element)), site);
+		const site = siteOf({ href, slugs: new Map(ids.map(x => [x.toLowerCase(), 1])), label });
+		const { page, root } = site;
 
 		let inner, body;
 		try {
-			inner = within(h(content[0], content[1]));
+			inner = drawIn(site, h(content[0], content[1]));
 			const index = places.findIndex(x => x.href === href);
-			body = within(h(templates.Page, { headings: page.headings, previous: places[index - 1], next: index >= 0 ? places[index + 1] : undefined, editLink: options.editLinks !== false && editPath && doc.repository && options.editLinks ? `${doc.repository.url}/edit/${doc.repository.branch ?? "main"}/${editPath}` : undefined }, h(Raw, { html: inner })));
+			body = drawIn(site, h(templates.Page, { headings: page.headings, previous: places[index - 1], next: index >= 0 ? places[index + 1] : undefined, editLink: options.editLinks !== false && editPath && doc.repository && options.editLinks ? `${doc.repository.url}/edit/${doc.repository.branch ?? "main"}/${editPath}` : undefined }, h(Raw, { html: inner })));
 		}
 		catch (error) { throw Object.assign(new Error(`${href} can't be drawn: ${error.message}`), { cause: error }); }
 
@@ -96,7 +153,7 @@ export function drawSite(doc, { theme = () => {}, base }, options = {}) {
 		const full_title = title === doc.name ? title : `${title} - ${doc.name}`;
 		const text = (summary ?? "").replace(/[`*_]|\[([^\]]*)\]\([^)]*\)/g, "$1").slice(0, 200) || doc.description;
 		files.set(href, `<!doctype html>
-<html lang="${escapeAttribute(options.lang ?? "en")}" data-root="${root}">
+<html lang="${escapeAttribute(options.lang ?? "en")}" data-root="${root}"${options.editor ? ` data-edit="site"${editPath ? ` data-path="${escapeAttribute(editPath)}"` : ""}` : ""}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -115,33 +172,11 @@ ${body}
 `);
 	}
 
-	function assetFor(src, from, root) {
-		if (/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(src)) return src;
-		let path = src.replace(/[?#].*$/, "");
-		try { path = decodeURI(path); } catch { /* it has a % that is only a % */ }
-		const target = path.startsWith("/") ? path.slice(1) : Lilact.joinPaths(from ?? "", path);
-		if (target.startsWith("..")) return src;
-		assets.add(target);
-		return `${root}assets/files/${encodeURI(target)}`;
-	}
-
-	// Puts the raw parts in their places, and gives them the addresses of the site
-	function finish(html, site) {
-		return html.replace(/<lilact-raw data-html="([^"]*)"(?: data-from="([^"]*)")?><\/lilact-raw>/g, (_, text, from) => {
-			text = unescapeAttribute(text);
-			if (from === undefined) return text;
-			return text.replace(/(<[a-z][^<>]*?\s)(src|href|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (all, before, name, value = "", value2) => {
-				value ||= value2 ?? "";
-				if (!value || name.toLowerCase() === "srcset" && /[\s,]/.test(value)) return all;
-				if (name.toLowerCase() !== "href") return `${before}${name}="${escapeAttribute(assetFor(value, from, site.root))}"`;
-				const { href, is_external } = doc.linkFor(value, from);
-				return `${before}${name}="${escapeAttribute(href === undefined ? value : is_external || href.startsWith("#") ? href : site.url(href))}"`;
-			});
-		});
-	}
-
 	const hasTitle = ({ blocks }) => blocks.some(x => x.t === "heading" && x.level === 1 || x.t === "html" && /<h1\b/i.test(x.text));
-	const MarkdownPage = ({ page }) => [!hasTitle(page.document) && h("h1", { key: "title" }, page.is_home && !page.front.title ? doc.name : page.title), h(templates.Markdown, { key: "text", document: page.document })];
+	const MarkdownPage = ({ page }) => [
+		!hasTitle(page.document) && h("h1", { key: "title" }, page.is_home && !page.front.title ? doc.name : page.title),
+		h(Editable, { key: "text", of: page.document }, h(templates.Markdown, { document: page.document })),
+	];
 	for (const x of doc.pages) drawPage({ href: x.href, title: x.is_home ? doc.name : x.title, summary: x.is_home && !x.front.description && doc.description || x.summary, label: x.label, content: [MarkdownPage, { page: x }], editPath: x.path });
 	for (const x of doc.modules) drawPage({ href: x.href, title: x.name, summary: x.document.blocks.length ? textOfBlocks(x.document) : x.entries.map(y => y.name).join(", "), label: x.name, content: [templates.Module, { module: x }], ids: x.entries.map(y => y.id) });
 	if (doc.modules.some(x => x.entries.length)) drawPage({ href: "api/index.html", title: "Index", label: "Index", content: [templates.Index, {}] });
@@ -165,7 +200,7 @@ export function drawApp(doc, paths, version, options = {}) {
 	return new Map([
 		["manifest.webmanifest", JSON.stringify(manifest, null, 2)],
 		["sw.js", `// Keeps the site for reading it without a connection. It is made by lilact-doc.
-const NAME = ${JSON.stringify(`lilact-doc:${doc.name}:`)}, VERSION = NAME + ${JSON.stringify(version)};
+const NAME = ${JSON.stringify(`lilact-doc:${doc.name}:`)}, VERSION = NAME + ${JSON.stringify(version)}, EDITS = "lilact-doc-edits:" + registration.scope;
 const FILES = ${JSON.stringify(paths.filter(x => x !== "sw.js").map(encodeURI))};
 
 addEventListener("install", event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(x => cache.add(new Request(x, { cache: "reload" })).catch(() => {})))).then(() => skipWaiting())));
@@ -174,14 +209,15 @@ addEventListener("activate", event => event.waitUntil(caches.keys().then(names =
 // The newest version, or the one that is kept if it doesn't come
 addEventListener("fetch", event => {
 	const { request } = event;
-	if (request.method !== "GET" || !request.url.startsWith(registration.scope)) return;
+	if (request.method !== "GET" || !request.url.startsWith(registration.scope)${options.is_editing ? " || request.url.endsWith(\"/lilact-doc-changes\")" : ""}) return;
 	event.respondWith((async () => {
 		const cache = await caches.open(VERSION);
 		const url = new URL(request.url);
 		url.search = url.hash = "";
 		if (url.href.endsWith("/")) url.href += "index.html";
-		const kept = await cache.match(url.href);
-		if (kept && url.pathname.includes("/assets/")) return kept;
+		${options.editor ? `const edited = await caches.match(url.href, { cacheName: EDITS }); // the pages that are changed in this browser
+		${options.is_editing ? "" : "if (edited) return edited;\n\t\t"}` : ""}const kept = ${options.editor ? "edited ?? " : ""}await cache.match(url.href);
+		${options.is_editing ? "" : "if (kept && url.pathname.includes(\"/assets/\")) return kept;"}
 		try {
 			const response = await fetch(request);
 			if (response.ok) cache.put(url.href, response.clone());
@@ -197,4 +233,4 @@ addEventListener("fetch", event => {
 	]);
 }
 
-export { headingsOf, readDoc };
+export { createIndex, headingsOf, readDoc };

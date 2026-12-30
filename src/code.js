@@ -402,7 +402,7 @@ function makeEntry({ find }) {
 			if (same?.t === "function") value = same;
 		}
 		const entry = {
-			name, ...partsOf(parsed), comment: comment && { path: file.path, begin: comment.begin, end: comment.end },
+			name, ...partsOf(parsed), comment: (comment ?? (node.t === "typedef" ? node : undefined)) && { path: file.path, begin: (comment ?? node).begin, end: (comment ?? node).end },
 			source: { path: file.path, line: lineOf(file.code, node.begin), begin: node.begin },
 		};
 

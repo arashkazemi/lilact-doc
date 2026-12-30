@@ -1,13 +1,13 @@
 {
   "name": "lilact-doc",
-  "version": "0.1.1",
-  "description": "Documentation sites from your code and Markdown files, without any configuration. With templates in JSX, live examples, formulas, and a search that works on phones.",
+  "version": "0.2.0",
+  "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, templates in JSX, live examples, formulas, and a search that works on phones.",
   "type": "module",
   "license": "BSD-2-Clause",
   "author": "Arash Kazemi <contact.arash.kazemi@gmail.com>",
   "repository": "github:arashkazemi/lilact-doc",
   "homepage": "https://lilact.dev",
-  "keywords": ["documentation", "docs", "generator", "typedoc", "jsdoc", "tsdoc", "api", "markdown", "katex", "math", "jsx", "templates", "static-site", "react", "lilact", "search", "pwa", "typescript"],
+  "keywords": ["documentation", "docs", "generator", "typedoc", "jsdoc", "tsdoc", "api", "markdown", "editor", "wysiwyg", "katex", "math", "jsx", "templates", "static-site", "react", "lilact", "search", "pwa", "typescript"],
   "bin": {
     "lilact-doc": "bin/lilact-doc.js"
   },
@@ -22,24 +22,31 @@
       "types": "./types/node.d.ts",
       "default": "./src/node.js"
     },
+    "./editor": {
+      "types": "./types/editor.d.ts",
+      "default": "./dist/editor.js"
+    },
     "./theme/*": "./theme/*",
     "./package.json": "./package.json"
   },
-  "files": ["bin", "src", "theme", "types", "CHANGES.md", "LICENSE.txt"],
+  "files": ["bin", "dist", "src", "theme", "types", "CHANGES.md", "LICENSE.txt"],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
     "test": "node --test test/*.test.js",
-    "test:browser": "node test/browser.mjs",
+    "test:browser": "node test/browser.mjs && node test/editor.mjs",
     "docs": "node bin/lilact-doc.js"
   },
   "dependencies": {
     "katex": "^0.19.4",
-    "lilact": "^1.4.9"
+    "lilact": "^1.4.10"
   },
   "devDependencies": {
     "commonmark-spec": "^0.31.2",
+    "esbuild": "^0.28.2",
     "playwright": "^1.63.0"
   }
 }

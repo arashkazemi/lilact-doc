@@ -138,3 +138,19 @@ test("the command", () => {
 	assert.throws(() => run("--nothing"), /Unknown option '--nothing'/);
 	assert.throws(() => run("nowhere"), /There is no folder/);
 });
+
+test("the editor is only in the sites that want it", () => {
+	const root = folder({ "README.md": "# A\n\nSee [[b]].\n", "package.json": { name: "a", main: "a.js" }, "a.js": "/** One. */\nexport function b() {}\nexport const c = 1;\n" });
+	const { files } = make(root);
+	assert.deepEqual([...files.keys()].filter(x => /edit/.test(x)), []);
+	assert.ok([...files].every(([x, text]) => !x.endsWith(".html") || !/data-edit|data-place|data-path/.test(text)));
+
+	const edited = make(root, { editor: true }).files;
+	const places = [...edited.get("api/a.html").matchAll(/data-place="([^"]*)"/g)].map(x => JSON.parse(x[1].replace(/&quot;/g, "\"")));
+	assert.deepEqual(places.map(x => [x.name, x.begin, x.end]), [["a", -1, undefined], ["b", 0, 11], ["c", 48, undefined]]);
+	assert.deepEqual(JSON.parse(edited.get("assets/edit-files.json")).files["README.md"], "# A\n\nSee [[b]].\n");
+	assert.deepEqual(JSON.parse(edited.get("assets/edit-index.json")).pages[0].headings, [{ id: "a", text: "A", level: 1 }]);
+	assert.match(edited.get("index.html"), /data-edit="site" data-path="README.md"/);
+	assert.doesNotMatch(edited.get("assets/editor.js"), /from\s*"lilact"/);
+	new Function(edited.get("sw.js"));
+});

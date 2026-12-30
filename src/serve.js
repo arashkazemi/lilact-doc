@@ -2,19 +2,26 @@
 	Shows the site while it is being written: it is made again after every change, and the open pages follow.
 */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
 const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", json: "application/json", webmanifest: "application/manifest+json", woff2: "font/woff2", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", ico: "image/x-icon", mp4: "video/mp4" };
 
+const typeOf = name => `${TYPES[name.split(".").at(-1).toLowerCase()] ?? "text/plain"}; charset=utf-8`;
+
 /**
  * Starts a server that only this computer can reach.
  *
  * @param {() => Map} getFiles - Gives the files of the site.
+ * @param {number} [port]
+ * @param {object} [project] - From `openFiles`, if the pages can change the project. `onChange` is called after that, before the page
+ * gets its answer.
  */
-export async function serve(getFiles, port = 4400) {
+export async function serve(getFiles, port = 4400, project, onChange = () => {}) {
 	const clients = new Set;
+	const token = crypto.randomUUID(); // only the pages of this server know it
 	const server = http.createServer((request, response) => {
 		if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(request.headers.host ?? "")) return void response.writeHead(403).end();
 		let name;
@@ -27,16 +34,36 @@ export async function serve(getFiles, port = 4400) {
 			request.on("close", () => clients.delete(response));
 			return;
 		}
+		if (project && name === "lilact-doc-api") return void answer(request, response);
 		if (!name || name.endsWith("/")) name += "index.html";
 		const files = getFiles();
 		const file = files.get(name);
+		const picture = file === undefined && project && name.startsWith("assets/files/") && project.picture(name.slice(13));
+		if (picture) return void response.writeHead(200, { "Content-Type": typeOf(name), "Cache-Control": "no-store" }).end(fs.readFileSync(picture));
 		if (file === undefined) {
 			if (files.has(`${name}/index.html`)) return void response.writeHead(302, { Location: `/${name}/` }).end();
 			return void response.writeHead(404, { "Content-Type": "text/html" }).end("<p>There is no such page. <a href=\"/\">Go to the first one</a>.");
 		}
-		response.writeHead(200, { "Content-Type": `${TYPES[name.split(".").at(-1).toLowerCase()] ?? "text/plain"}; charset=utf-8`, "Cache-Control": "no-store" });
-		response.end(file.copy ? fs.readFileSync(file.copy) : file);
+		response.writeHead(200, { "Content-Type": typeOf(name), "Cache-Control": "no-store" });
+		response.end(file.copy ? fs.readFileSync(file.copy) : project && name.endsWith(".html") ? file.replace("<html ", `<html data-token="${token}" `) : file);
 	});
+
+	// What the editor asks for. Another site can't do it: it doesn't know the token, and it can't send this header.
+	async function answer(request, response) {
+		const send = (status, value) => response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(value));
+		if (request.method !== "POST" || request.headers["x-lilact-doc"] !== token) return send(403, { error: "This page is from an older run of the server. Load it again.", is_old: true });
+		try {
+			const parts = [];
+			let size = 0;
+			for await (const x of request) { if ((size += x.length) > 1e8) return send(413, { error: "It is too large." }); parts.push(x); }
+			const { action, ...options } = JSON.parse(Buffer.concat(parts).toString("utf8"));
+			if (!["read", "write", "remove", "rename", "add"].includes(action)) return send(400, { error: "It isn't known." });
+			const result = project[action](options);
+			if (action !== "read") await onChange(options.path);
+			send(200, result);
+		}
+		catch (error) { send(error.status ?? 500, { error: error.message, text: error.text }); }
+	}
 
 	for (let i = 0; ; i++) {
 		try {
@@ -48,13 +75,17 @@ export async function serve(getFiles, port = 4400) {
 	return { address: `http://localhost:${server.address().port}/`, reload: () => clients.forEach(x => x.write("data: changed\n\n")), close: () => { clients.forEach(x => x.end()); server.close(); } };
 }
 
-/** Calls a function after the files of a folder are changed. */
+/**
+ * Calls a function after the files of a folder are changed.
+ *
+ * @returns {(() => void) & { skip: () => void }} It ends the watching. `skip` is for the changes that are already known.
+ */
 export function watch(root, out, callback) {
-	let timeout;
+	let timeout, skipped = 0;
 	const watcher = fs.watch(root, { recursive: true }, (_, name) => {
-		if (!name || /(?:^|[\\/])(?:node_modules|\.git)(?:[\\/]|$)/.test(name) || `${path.resolve(root, name)}${path.sep}`.startsWith(`${out}${path.sep}`)) return;
+		if (!name || Date.now() < skipped || /(?:^|[\\/])(?:node_modules|\.git)(?:[\\/]|$)/.test(name) || `${path.resolve(root, name)}${path.sep}`.startsWith(`${out}${path.sep}`)) return;
 		clearTimeout(timeout);
 		timeout = setTimeout(callback, 60);
 	});
-	return () => { clearTimeout(timeout); watcher.close(); };
+	return Object.assign(() => { clearTimeout(timeout); watcher.close(); }, { skip() { skipped = Date.now() + 40; } });
 }

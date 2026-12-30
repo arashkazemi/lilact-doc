@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { placesOf } from "./code.js";
-import { drawApp, drawSite, readDoc } from "./site.js";
+import { createIndex, drawApp, drawSite, readDoc } from "./site.js";
 
 const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -24,8 +24,8 @@ export function parseJSON(text) {
 }
 const readJSON = file => { try { return parseJSON(fs.readFileSync(file, "utf8")); } catch (error) { if (isFile(file)) throw new Error(`${path.basename(file)} can't be read: ${error.message}`); } };
 
-const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, pwa: true, live: true };
-const KNOWN = "out name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries $schema".split(" ");
+const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, pwa: true, live: true, editor: false };
+const KNOWN = "out editor name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries $schema".split(" ");
 const CONFIGS = ["lilact-doc.json", "typedoc.json", "typedoc.jsonc", ".config/typedoc.json"];
 
 /** The options of a folder: the ones that are given, then the ones of its files, then what is found. */
@@ -163,10 +163,23 @@ function findRepository({ repository: given, gitRevision }, pkg, root) {
 
 const themeFile = name => { const file = path.join(own, "theme", name); return isFile(file) ? fs.readFileSync(file, "utf8") : undefined; };
 
-/** Makes the site in the memory. Returns its files, as text or as { copy } with the path of a file. */
-export function makeSite(project, { warn = () => {}, is_watching = false } = {}) {
-	const { root, options } = project;
-	const resolver = name => { const file = path.resolve(root, name); return isFile(file) ? fs.readFileSync(file, "utf8") : undefined; };
+/**
+ * Makes the site in the memory. Returns its files, as text or as { copy } with the path of a file.
+ *
+ * @param {boolean} [options.is_editing] - Whether it is for the server of `--edit`, that can write the files.
+ */
+export function makeSite(project, { warn = () => {}, is_watching = false, is_editing = false } = {}) {
+	const { root } = project;
+	const options = { ...project.options, editor: is_editing || project.options.editor };
+	const sources = new Map; // what the site is made from, for making it again without this computer
+	const resolver = name => {
+		if (!sources.has(name)) { const file = path.resolve(root, name); sources.set(name, isFile(file) ? fs.readFileSync(file, "utf8") : undefined); }
+		return sources.get(name);
+	};
+	if (is_editing && !project.readme && !project.pages.length) { // nothing is written yet
+		project = { ...project, readme: "README.md" };
+		if (resolver("README.md") === undefined) sources.set("README.md", "");
+	}
 	const isExcluded = options.exclude ? (patterns => x => patterns.some(y => y.test(x)))([options.exclude].flat().map(toPattern)) : undefined;
 
 	const read = entries => readDoc({ ...project, entries, resolver, warn, isExcluded, math: options.math, sort: options.sort, excludeNotDocumented: options.excludeNotDocumented });
@@ -174,8 +187,11 @@ export function makeSite(project, { warn = () => {}, is_watching = false } = {})
 	if (project.entries.length && !project.has_given_entries && !doc.modules.some(x => x.entries.length)) { // an app exports nothing, but its parts do
 		const folder = project.entries[0].replace(/[^/]*$/, "");
 		doc = read(project.sources.filter(x => x.startsWith(folder)));
+		doc.entries = project.sources.filter(x => x.startsWith(folder));
 	}
-	const site = drawSite(doc, { base: themeFile, theme: name => { const file = path.join(project.theme, name); return isFile(file) ? fs.readFileSync(file, "utf8") : undefined; } }, options);
+	const own_theme = {};
+	const theme = name => { const file = path.join(project.theme, name); return isFile(file) ? own_theme[name] = fs.readFileSync(file, "utf8") : undefined; };
+	const site = drawSite(doc, { base: themeFile, theme }, options);
 	const files = new Map(site.files);
 
 	for (const x of [options.customCss].flat().filter(Boolean)) files.set("assets/style.css", `${files.get("assets/style.css")}\n\n${fs.readFileSync(path.resolve(root, x), "utf8")}`);
@@ -188,13 +204,14 @@ export function makeSite(project, { warn = () => {}, is_watching = false } = {})
 	for (const x of fs.readdirSync(path.join(own, "theme/fonts"))) files.set(`assets/fonts/${x}`, { copy: path.join(own, "theme/fonts", x) });
 	if (isFolder(project.theme)) for (const x of fs.readdirSync(project.theme, { recursive: true })) if (isFile(path.join(project.theme, x)) && !/\.jsx$|^(?:style\.css|icon\.svg)$/.test(x)) files.set(`assets/${unix(x)}`, { copy: path.join(project.theme, x) });
 
-	if (site.has_math && !options.drawMath) {
+	const can_edit = options.editor;
+	if ((site.has_math || can_edit && options.math !== false) && !options.drawMath) {
 		const folder = path.dirname(require.resolve("katex"));
 		const css = fs.readFileSync(path.join(folder, "katex.min.css"), "utf8").replace(/,url\([^)]*\) format\("(?:woff|truetype)"\)/g, "");
 		files.set("assets/katex/katex.min.css", css);
 		for (const [, x] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) files.set(`assets/katex/${x}`, { copy: path.join(folder, x) });
 	}
-	if (site.is_live) {
+	if (site.is_live || can_edit && options.live !== false) {
 		const libraries = Object.entries(options.libraries ?? {}).map(([name, x]) => {
 			if (/^https?:/.test(x)) return [name, x];
 			const file = path.resolve(root, x), there = `libraries/${name.replace(/[^\w.-]+/g, "-")}${path.extname(x)}`;
@@ -209,27 +226,43 @@ export function makeSite(project, { warn = () => {}, is_watching = false } = {})
 
 		// the examples can import the package
 		const name = project.package_name, entry = project.entries[0]?.replace(/\.d\.([mc]?)ts$/, ".$1js"); // types can't run
-		const sources = imports[name] ? new Map : sourcesOf(resolver(entry ?? "") && entry, resolver);
-		for (const [name, code] of sources) files.set(`assets/source/${name}`, code);
+		const parts = imports[name] ? new Map : sourcesOf(resolver(entry ?? "") && entry, resolver);
+		for (const [name, code] of parts) files.set(`assets/source/${name}`, code);
 
 		const colors = fs.readFileSync(path.join(own, "src/highlight.js"), "utf8").replace(/^export /gm, "");
 		files.set("assets/live.js", `${colors}\n${themeFile("live.js")}`);
-		files.set("assets/live.html", themeFile("live.html").replace("/* IMPORTS */", () => JSON.stringify({ imports })).replace("/* SETTINGS */", () => JSON.stringify({ name, entry: sources.size ? entry : undefined })));
+		files.set("assets/live.html", themeFile("live.html").replace("/* IMPORTS */", () => JSON.stringify({ imports })).replace("/* SETTINGS */", () => JSON.stringify({ name, entry: parts.size ? entry : undefined })));
 	}
+	if (can_edit) addEditor();
 	for (const x of site.assets) {
 		const file = path.resolve(root, x);
 		if (isFile(file) && file.startsWith(root + path.sep)) files.set(`assets/files/${x}`, { copy: file });
 		else warn(`${x} is not found. It is used by a page.`);
 	}
 
-	if (is_watching) for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace("<html ", "<html data-watch ").replace("</body>", "<script>new EventSource(\"/lilact-doc-changes\").onmessage = () => location.reload()</script>\n</body>"));
-	if (options.pwa !== false && !is_watching) {
+	if (is_editing) for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace("data-edit=\"site\"", "data-edit=\"server\""));
+	if (is_watching && !is_editing) for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace("<html ", "<html data-watch ").replace("</body>", "<script>new EventSource(\"/lilact-doc-changes\").onmessage = () => location.reload()</script>\n</body>"));
+	if (options.pwa !== false && (!is_watching || is_editing)) {
 		const hash = crypto.createHash("sha1");
 		for (const [name, x] of files) hash.update(name).update(x.copy ? fs.readFileSync(x.copy) : x);
-		for (const [name, x] of drawApp(doc, [...files.keys()], hash.digest("hex").slice(0, 12), options)) files.set(name, x);
+		for (const [name, x] of drawApp(doc, [...files.keys()], is_editing ? "edit" : hash.digest("hex").slice(0, 12), { ...options, is_editing })) files.set(name, x);
 	}
 	else for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace(/<link rel="manifest"[^>]*>\n/, ""));
 	return { files, doc };
+
+	function addEditor() {
+		const local = code => code.replace(/(\bfrom\s*|\bimport\s*)(["'])lilact\2/g, "$1$2./lilact/lilact.min.js$2");
+		files.set("assets/lilact/lilact.min.js", { copy: path.join(path.dirname(require.resolve("lilact")), "lilact.min.js") });
+		files.set("assets/editor.js", local(fs.readFileSync(path.join(own, "dist/editor.js"), "utf8")));
+		files.set("assets/editor-worker.js", local(fs.readFileSync(path.join(own, "src/edit/worker.js"), "utf8")));
+		files.set("assets/dom.js", fs.readFileSync(path.join(own, "src/dom.js"), "utf8"));
+		files.set("assets/edit.css", [themeFile("edit.css"), theme("edit.css")].filter(Boolean).join("\n\n"));
+		files.set("assets/edit-index.json", JSON.stringify(createIndex(doc)));
+
+		const { root: _, out, config_file, theme: folder, sources: __, options: { theme: ___, config, ...rest }, ...facts } = { ...project, options };
+		for (const [name, x] of sources) if (x === undefined) sources.delete(name);
+		files.set("assets/edit-files.json", JSON.stringify({ project: { ...facts, entries: doc.entries ?? project.entries }, options: rest, files: Object.fromEntries(sources), theme: own_theme }));
+	}
 }
 
 // The files that are needed for running the package in a page. Their imports get the full names, so the page has nothing to search for.

@@ -9,11 +9,11 @@ import { headingsOf, textOfBlocks } from "./doc.js";
 import { searchItems as itemsOf } from "./search.js";
 
 export { readCode } from "./code.js";
-export { KINDS, headingsOf, readDoc } from "./doc.js";
+export { createIndex, KINDS, headingsOf, readDoc } from "./doc.js";
 export { highlight } from "./highlight.js";
 export { parseInline, parseMarkdown, plainText } from "./markdown.js";
 export { search } from "./search.js";
-export { drawApp, drawSite, Raw, useSite } from "./site.js";
+export { drawApp, drawSite, Editable, Raw, useSite } from "./site.js";
 
 /** Makes the list that `search` looks into. */
 export const searchItems = doc => itemsOf(doc, { headingsOf, textOfBlocks });

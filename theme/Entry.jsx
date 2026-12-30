@@ -1,4 +1,4 @@
-import { useSite } from "lilact-doc";
+import { Editable, useSite } from "lilact-doc";
 import Code, { Highlighted } from "./Code.jsx";
 import Example from "./Example.jsx";
 import { Flower, Icon } from "./Icon.jsx";
@@ -37,24 +37,32 @@ function Body({ entry, owner }) {
 		{!signatures.length && entry.type && <pre className="signature"><code><Highlighted language="ts" own={entry.name} code={kind === "type" ? `type ${entry.name}${type_params} = ${entry.type}` : `${entry.name}: ${entry.type}${entry.default !== undefined && entry.default !== entry.type ? ` = ${entry.default}` : ""}`}/></code></pre>}
 		{entry.parents?.length > 0 && <pre className="signature"><code><Highlighted language="ts" own={entry.name} code={`interface ${entry.name}${type_params} extends ${entry.parents.join(", ")}`}/></code></pre>}
 
-		<Markdown document={entry.document ?? doc.parse(entry.text ?? "", path)} shift={2}/>
-
-		{signatures.map((x, i) => {
-			const params = is_component ? x.params[0]?.members ?? [] : x.params.map(y => ({ ...y, is_param: true, others: undefined }));
-			const others = (is_component ? x.params[0]?.others : x.params.flatMap(y => y.members?.length ? y.others ?? [] : [])) ?? [];
-			const is_known = params.some(y => y.description || y.default || (is_component ? y.type : y.members?.some(z => z.description || z.default))); // the types are in the signature
-			return <div key={i} className="parts">
-				{(is_known || others.length > 0) && <Members title={is_component ? "Props" : "Parameters"} members={params} others={others.filter(y => y)} path={path}/>}
-				{!is_component && (x.returns_description || x.returns && x.returns !== "void" && x.returns_description) && <><h4>Returns</h4><Markdown document={doc.parse(x.returns_description, path)} shift={3}/></>}
-			</div>;
-		})}
-		{kind === "type" && entry.members?.length > 0 && <Members title={form === "enum" ? "Values" : "Members"} members={entry.members} path={path}/>}
-
-		{entry.throws?.length > 0 && <><h4>Throws</h4><ul>{entry.throws.map((x, i) => <li key={i}>{x.type && <><code>{x.type}</code> </>}<Markdown document={doc.parse(x.description, path)} shift={3}/></li>)}</ul></>}
-		{entry.examples?.length > 0 && <><h4>{entry.examples.length > 1 ? "Examples" : "Example"}</h4>{entry.examples.map((x, i) => <ExampleOf key={i} example={x} path={path}/>)}</>}
-		{entry.see?.length > 0 && <><h4>See also</h4><ul>{entry.see.map((x, i) => <li key={i}><Markdown document={doc.parse(/^[\w$.]+$/.test(x) ? `{@link ${x}}` : x, path)}/></li>)}</ul></>}
-		{typeof entry.since === "string" && <p className="since">Since {entry.since}</p>}
+		<Editable of={entry}><Text/></Editable>
 	</>;
+
+	// Everything that comes from the comment
+	function Text() {
+		return <>
+			<Markdown document={entry.document ?? doc.parse(entry.text ?? "", path)} shift={2}/>
+
+			{signatures.map((x, i) => {
+				const params = is_component ? x.params[0]?.members ?? [] : x.params.map(y => ({ ...y, is_param: true, others: undefined }));
+				const others = (is_component ? x.params[0]?.others : x.params.flatMap(y => y.members?.length ? y.others ?? [] : [])) ?? [];
+				const is_known = params.some(y => y.description || y.default || (is_component ? y.type : y.members?.some(z => z.description || z.default))); // the types are in the signature
+				const has_members = is_known || others.length > 0, has_result = !is_component && x.returns_description;
+				return (has_members || has_result) && <div key={i} className="parts">
+					{has_members && <Members title={is_component ? "Props" : "Parameters"} members={params} others={others.filter(y => y)} path={path}/>}
+					{has_result && <><h4>Returns</h4><Markdown document={doc.parse(x.returns_description, path)} shift={3}/></>}
+				</div>;
+			})}
+			{kind === "type" && entry.members?.length > 0 && <Members title={form === "enum" ? "Values" : "Members"} members={entry.members} path={path}/>}
+
+			{entry.throws?.length > 0 && <><h4>Throws</h4><ul>{entry.throws.map((x, i) => <li key={i}>{x.type && <><code>{x.type}</code> </>}<Markdown document={doc.parse(x.description, path)} shift={3}/></li>)}</ul></>}
+			{entry.examples?.length > 0 && <><h4>{entry.examples.length > 1 ? "Examples" : "Example"}</h4>{entry.examples.map((x, i) => <ExampleOf key={i} example={x} path={path}/>)}</>}
+			{entry.see?.length > 0 && <><h4>See also</h4><ul>{entry.see.map((x, i) => <li key={i}><Markdown document={doc.parse(/^[\w$.]+$/.test(x) ? `{@link ${x}}` : x, path)}/></li>)}</ul></>}
+			{typeof entry.since === "string" && <p className="since">Since {entry.since}</p>}
+		</>;
+	}
 }
 
 function ExampleOf({ example, path }) {

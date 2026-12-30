@@ -49,11 +49,11 @@ function highlightHTML(code) {
 	const result = [];
 	for (const part of code.split(/(<!--[^]*?-->|<(script|style)\b[^>]*>[^]*?<\/\2>|<\/?[a-zA-Z][^>]*>)/gi).filter((x, i) => i % 3 !== 2 && x)) {
 		if (part.startsWith("<!--")) result.push({ text: part, kind: "comment" });
-		else if (/^<(?:script|style)\b/i.test(part)) {
+		else if (/^<(script|style)\b[^>]*>[^]*<\/\1>$/i.test(part)) {
 			const [, open, inner, close] = part.match(/^(<[^>]*>)([^]*)(<\/[^>]*>)$/);
 			result.push(...tagOf(open), ...highlight(inner, /^<style/i.test(open) ? "css" : /json|importmap/.test(open) ? "json" : "js"), ...tagOf(close));
 		}
-		else if (/^<\/?[a-zA-Z]/.test(part)) result.push(...tagOf(part));
+		else if (/^<\/?[a-zA-Z][\w:.-]*[^>]*>$/.test(part)) result.push(...tagOf(part));
 		else result.push({ text: part });
 	}
 	return result;

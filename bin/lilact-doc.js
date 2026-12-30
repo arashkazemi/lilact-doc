@@ -2,13 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ejectTemplate, findProject, makeSite, serve, watch, writeSite } from "../src/node.js";
+import { ejectTemplate, findProject, makeSite, openFiles, serve, watch, writeSite } from "../src/node.js";
 
 const HELP = `
 Makes a documentation site from the code and the Markdown files of a project.
 
   npx lilact-doc [folder]             writes the site into the folder "site"
   npx lilact-doc --watch              shows it in the browser, and follows every change
+  npx lilact-doc --edit               opens it for writing: the pages, and the comments of the code
   npx lilact-doc --eject <template>   copies a template into "doc-theme", to change it
 
 Nothing has to be configured. These are for what should be different, and can also be in lilact-doc.json:
@@ -22,7 +23,9 @@ Nothing has to be configured. These are for what should be different, and can al
   --theme <folder>        your own templates and style (doc-theme)
   --icon <file>           an SVG
   --config <file>         another file with the options
-  --port <number>         for --watch (4400)
+  --port <number>         for --watch and --edit (4400)
+
+  --editor                puts the editor into the site, see the README
 
   --no-code, --no-math, --no-search, --no-pwa, --no-live      leave a part out
 `;
@@ -34,12 +37,13 @@ let values, positionals;
 try {
 	({ values, positionals } = parseArgs({
 		allowPositionals: true, allowNegative: true,
-		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, edit: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
 	}));
 }
 catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }
 
-const { watch: is_watching, help, version, eject, port, ...given } = values;
+const { watch: is_only_shown, edit: is_editing = false, help, version, eject, port, ...given } = values;
+const is_watching = is_only_shown || is_editing;
 if (help) { console.log(HELP); process.exit(); }
 if (version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(); }
 
@@ -50,9 +54,9 @@ const warn = x => { if (!messages.has(x)) console.warn(`  ! ${x}`); messages.add
 function make() {
 	const begin = performance.now();
 	const project = findProject(folder, given);
-	const { files, doc } = makeSite(project, { warn, is_watching });
+	const { files, doc } = makeSite(project, { warn, is_watching, is_editing });
 	const count = doc.modules.reduce((sum, x) => sum + x.entries.length, 0);
-	if (!doc.pages.length && !doc.modules.length) throw new Error(`There is nothing to document in ${project.root}. Add a README.md, or tell where the code is with "entryPoints".`);
+	if (!doc.pages.length && !doc.modules.length && !is_editing) throw new Error(`There is nothing to document in ${project.root}. Add a README.md, or tell where the code is with "entryPoints".`);
 	const parts = [doc.pages.length && `${doc.pages.length} ${doc.pages.length > 1 ? "pages" : "page"}`, count && `${count} ${count > 1 ? "entries" : "entry"} in ${doc.modules.length} ${doc.modules.length > 1 ? "modules" : "module"}`].filter(Boolean).join(", ");
 	return { project, files, summary: `${project.name}: ${parts}, ${Math.round(performance.now() - begin)} ms` };
 }
@@ -70,9 +74,7 @@ try {
 	}
 	else {
 		let { project, files, summary } = make();
-		const server = await serve(() => files, Number(port ?? 4400));
-		console.log(`\n  ${summary}\n  ${server.address}\n`);
-		watch(project.root, project.out, () => {
+		const again = () => {
 			messages.clear();
 			try {
 				({ project, files, summary } = make());
@@ -80,7 +82,10 @@ try {
 				server.reload();
 			}
 			catch (error) { console.error(`  ! ${error.message}`); }
-		});
+		};
+		const watcher = watch(project.root, project.out, again);
+		const server = await serve(() => files, Number(port ?? 4400), is_editing ? openFiles(project.root) : undefined, () => { again(); watcher.skip(); });
+		console.log(`\n  ${summary}\n  ${server.address}\n`);
 	}
 }
 catch (error) {

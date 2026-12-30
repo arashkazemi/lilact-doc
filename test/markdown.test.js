@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import "../src/dom.js";
+import { highlight } from "../src/highlight.js";
 import { parseInline, parseMarkdown, plainText, toPlainHTML } from "../src/markdown.js";
 
 const parts = (text, options) => parseInline(text, parseMarkdown(text, options)).map(x => x.t);
@@ -29,4 +30,8 @@ test("what GitHub adds", () => {
 	assert.equal(first("> [!WARNING]\n> Be careful").kind, "warning");
 	assert.deepEqual(first("- [x] a\n- [ ] b").items.map(x => x.is_checked), [true, false]);
 	assert.equal(plainText(parseInline("**a** [b](c) ~~d~~", parseMarkdown(""))), "a b d");
+});
+
+test("the colors of HTML that isn't finished", () => {
+	for (const text of ["<a", "<script>", "<style> a", "<a href=\"", "x <b> <c", "<script>1</style>"]) assert.equal(highlight(text, "html").map(x => x.text).join(""), text);
 });

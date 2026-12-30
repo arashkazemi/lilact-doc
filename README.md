@@ -12,6 +12,7 @@ That's all. It writes the site into the folder `site`, and you can put it on any
 
 - **Your code and your texts together.** It reads what your package exports, with its comments and types, and your `README.md` and `docs` folder.
 - **Templates in JSX.** Every part of the page is a small component, and you can replace any of them. They are drawn while the site is made, so the pages need no framework.
+- **An editor in the finished page.** `npx lilact-doc --edit` opens the site for writing: the pages, the formulas, and also the comments of your code.
 - **Live examples.** The examples can run in the page, and the readers can change them there.
 - **A good search**, also on phones. It understands small mistakes, and needs no server.
 - **Formulas**, with KaTeX, and chemistry too.
@@ -49,6 +50,75 @@ It finds these by itself:
 | The options | `lilact-doc.json`, if there is one. Otherwise, the ones of [typedoc](#coming-from-typedoc) |
 
 A folder that has no code is fine too. All of its Markdown files become a site, so it is also good for notes and books.
+
+## Writing in the browser
+
+```bash
+npx lilact-doc --edit
+```
+
+It opens the site for writing. You write in the finished page, and only the part where you are shows its Markdown. Everything is saved into the files of your project while you write.
+
+![Writing a text and a formula, and the same page on a phone](pictures/editor.png)
+
+- **Click on a text and write.** Everything else fades away until you move the mouse.
+- **Press `/`** for a list of what can be added: headings, lists, notes, codes, live examples, tables, formulas and pictures. You can also write the Markdown, like `#` or `-`.
+- **Select a text** for making it bold, a link, a code or a formula.
+- **Formulas** show their result while you write them, with buttons for the usual parts. `\` offers the names, like `\frac` and `\alpha`.
+- **Tables** are edited in their cells. <kbd>Tab</kbd> goes to the next one, and makes a new row at the end. A part of a spreadsheet can be pasted.
+- **Pictures** can be dropped or pasted. They are kept in `docs/pictures`.
+- **What you paste** from a page or from a text editor becomes Markdown.
+- **`[[`** offers the names of your code, and makes a link of the one you choose.
+
+The button <kbd>⋯</kbd> has the rest: a new page, the name, the order and the file of the page, and removing it. *Done* shows the page as the readers see it.
+
+### The comments of the code
+
+The texts in the pages of the API come from the comments of your code, and they are edited in the same way. Click on a text, and write. If something has no comment yet, click on *Describe it*.
+
+Only the text inside `/** */` is changed. The code, the style of the comment and the lines that you haven't changed stay as they are, so you see in git only what you have written. The tags are below the text, like `@param size - How large it is`, and `/` offers the parameters that aren't described yet.
+
+### The keys
+
+| Key | |
+|---|---|
+| <kbd>/</kbd> | adds something |
+| <kbd>Enter</kbd>, <kbd>Shift Enter</kbd> | a new paragraph, or a new line |
+| <kbd>Tab</kbd>, <kbd>Shift Tab</kbd> | moves an item of a list in or out |
+| <kbd>Ctrl B</kbd> <kbd>Ctrl I</kbd> <kbd>Ctrl E</kbd> <kbd>Ctrl K</kbd> <kbd>Ctrl M</kbd> | bold, italic, code, link, formula |
+| <kbd>Ctrl Alt 1</kbd> to <kbd>6</kbd>, <kbd>0</kbd> | a heading, or a usual text |
+| <kbd>Alt ↑</kbd> <kbd>Alt ↓</kbd> | moves the paragraph. The handle beside it can also be dragged |
+| <kbd>Esc</kbd>, then <kbd>Shift ↑</kbd> <kbd>Shift ↓</kbd> | selects whole paragraphs, for copying, moving or removing them |
+| <kbd>Ctrl Z</kbd>, <kbd>Ctrl Shift Z</kbd> | undo and redo |
+| <kbd>Ctrl S</kbd> | saves at once. Otherwise it happens by itself |
+
+On a Mac, <kbd>⌘</kbd> takes the place of <kbd>Ctrl</kbd>. On a phone, the buttons are above the keyboard.
+
+### When a file is changed somewhere else
+
+You can use your code editor at the same time. If a file is changed there, the page takes it over. If both of you have changed the same line, *Changed at two places* appears, and you choose between the two versions. Nothing is overwritten without asking.
+
+If the server is stopped, you can go on writing. The texts wait in the browser, and are saved when the server is back.
+
+### Only for writing
+
+It also works alone, in any folder. In an empty one, it begins with a new `README.md`:
+
+```bash
+mkdir notes && cd notes
+npx lilact-doc --edit
+```
+
+The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, and only for its own pages.
+
+## An editor in the published site
+
+With `"editor": true` in the [options](#options), the site itself can be edited, also after it is installed as an app and without a connection. The readers see a pen at the top. What they write stays in their browser, and the pages, the menu and the search show it there. Then they can:
+
+- **write it into the project**, by choosing its folder on their computer. This needs Chrome or Edge, and not on a phone.
+- **download the changed files** as a ZIP, in all the browsers.
+
+It is turned off without this option, and then nothing of it is in your site. The editor is about 170 KB, or 240 KB with Lilact, and it is only loaded when somebody presses the pen. The site also has the sources of your pages and of the code that is documented, because the pages are made from them again. So don't use it if your code is private. To work in all the browsers, the site has to come from an address with `https`.
 
 ## Writing pages
 
@@ -259,7 +329,7 @@ export default function Header() {
 }
 ```
 
-`useSite()` gives `doc` (all the pages and modules), `page` (the current one), `options` and `url(path)`, that makes an address from the current page. As the templates are drawn only once, they have no state and no events. For a script in the page, use the option `head`.
+`useSite()` gives `doc` (all the pages and modules), `page` (the current one), `options` and `url(path)`, that makes an address from the current page. If you change `Entry`, `Members` or `Module`, keep `<Editable of={entry}>` around the text of a comment, as this is how the editor finds it. As the templates are drawn only once, they have no state and no events. For a script in the page, use the option `head`.
 
 ## Search
 
@@ -304,8 +374,9 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `search` | ● | The search | `true` |
 | `live` | ● | The live examples | `true` |
 | `pwa` | ● | Reading without a connection | `true` |
+| `editor` | ● | [Editing the published site](#an-editor-in-the-published-site). `--edit` doesn't need it | `false` |
 
-The command also has `--config <file>`, `--port <number>` for `--watch`, and `--help`.
+The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, and `--help`.
 
 ### Coming from typedoc
 
@@ -352,10 +423,51 @@ site.files.get("index.html");
 
 `drawSite` also takes the options as the third argument. With `drawMath: (formula, is_block) => html` you can use another library for the formulas.
 
+### The editor in your own page
+
+The same editor is a component, for Lilact and for what is built with it:
+
+```jsx
+import { DocEditor } from "lilact-doc/editor";
+
+function Notes() {
+	const [text, setText] = useState("# My notes\n");
+	return <DocEditor value={text} onChange={setText} onSave={text => save("notes.md", text)}/>;
+}
+```
+
+It lives in a shadow tree, so your styles and its own ones don't disturb each other. Its [variables](#colors-and-fonts) can be set from outside, like `style={{ "--accent": "teal" }}`.
+
+| Prop | |
+|---|---|
+| `value`, `onChange(text)` | the text. If you change it from outside, the editor takes it, and it can be undone |
+| `defaultValue` | the first text, if you don't need `value` |
+| `onSave(text)` | with <kbd>Ctrl S</kbd>, and when the text is left after a change |
+| `path` | the path of the text in its project. The links and the pictures begin from it |
+| `doc` | from `readDoc`. Then `[[` offers the names of the code, and they are links |
+| `onAddFile(file)` | keeps a picture, and returns its path. Without it, there are no pictures |
+| `assetOf(path)` | the address where a picture can be loaded from |
+| `theme(name)` | the source of a template or a `style.css` of your own |
+| `colors` | `"light"` or `"dark"`. Without it, the ones of the system |
+| `math`, `readOnly`, `autoFocus`, `placeholder` | |
+| `onHeadings(headings)` | the headings of the text, after each change of them |
+| `editorRef` | gives the `Editor`, with `text`, `undo()`, `redo()`, `wrap("**")`, `insertAfter(id, text)` and so on |
+| `assets` | the address of the folder of lilact-doc, for its fonts. If your bundler moves the files, copy `theme/fonts` and `dist/katex` to a folder and give its address here |
+
+`DocView` takes the same props, and only shows the text. For a menu, `createIndex(doc)` gives the pages with their sections, and the modules with their entries, as plain data:
+
+```js
+import { createIndex, readDoc } from "lilact-doc";
+
+const { pages, modules } = createIndex(readDoc({ resolver, pages: ["docs/start.md"] }));
+pages[0].headings; // [{ id: "install", text: "Install", level: 2 }]
+```
+
+`npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange)` of `lilact-doc/node`.
+
 ## What comes next
 
-- **0.2**: an editor for the pages, with the formulas and the examples in their places. It will also be exported, for using it in other programs.
-- **0.3**: notebooks, where the examples of a page work together.
+- **0.3**: notebooks, where the examples of a page work together, and an assistant that can read and write the pages with a model of your choice.
 
 They will be off until you turn them on.
 

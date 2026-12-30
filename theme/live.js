@@ -67,4 +67,6 @@ function start(element) {
 const observer = new IntersectionObserver(entries => {
 	for (const x of entries) if (x.isIntersecting) { observer.unobserve(x.target); start(x.target); }
 }, { rootMargin: "400px" });
-for (const x of document.querySelectorAll("[data-live]")) observer.observe(x);
+const watch = from => { for (const x of from.querySelectorAll("[data-live]:not(.is-running)")) observer.observe(x); };
+watch(document);
+globalThis.lilactDocLive = { watch }; // for the editor

@@ -96,6 +96,15 @@ export interface ReadOptions {
 
 export function readDoc(options: ReadOptions): Doc;
 
+/** The pages with their sections, and the modules with their entries, as plain data. */
+export interface DocIndex {
+	name: string;
+	pages: { path: string; title: string; label: string; href: string; folder: string; order: number; is_home: boolean; is_hidden: boolean; headings: { id: string; text: string; level: number }[] }[];
+	modules: { name: string; path: string; href: string; entries: { id: string; name: string; kind: Kind; href: string }[] }[];
+	names: [string, { href: string; kind: string }][];
+}
+export function createIndex(doc: Doc): DocIndex;
+
 export interface SiteFiles {
 	/** Gives the source of an original template, like the files of `lilact-doc/theme`. */
 	base: Resolver;
@@ -109,6 +118,8 @@ export interface SiteOptions {
 	search?: boolean;
 	live?: boolean;
 	pwa?: boolean;
+	/** Whether the site can be edited. */
+	editor?: boolean;
 	links?: Record<string, string>;
 	lang?: string;
 	/** HTML for the head of every page. */
@@ -151,3 +162,6 @@ export function useSite(): {
 
 /** For the templates: HTML that is used as it is. */
 export function Raw(props: { html: string }): any;
+
+/** For the templates: marks the text of an entry, a module or a Markdown file, so it can be edited. */
+export function Editable(props: { of: object; children?: any }): any;

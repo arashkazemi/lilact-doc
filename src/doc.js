@@ -6,6 +6,7 @@ import Lilact from "lilact";
 import { readCode } from "./code.js";
 import { summaryOf } from "./comments.js";
 import { parseInline, parseMarkdown, plainText, slugOf } from "./markdown.js";
+import { versionOf } from "./write.js";
 
 export const KINDS = { component: "Components", hook: "Hooks", function: "Functions", class: "Classes", constant: "Constants", type: "Types" };
 
@@ -25,6 +26,7 @@ export const KINDS = { component: "Components", hook: "Hooks", function: "Functi
  */
 export function readDoc({ resolver, entries = [], pages = [], readme, name = "Documentation", version, description, repository, math = true, sort = "kind", warn = () => {}, ...options }) {
 	const doc = { name, version, description, repository, options, warnings: [] };
+	const parse = makeParser(math);
 	const report = message => { doc.warnings.push(message); warn(message); };
 
 	doc.modules = entries.length ? readCode({ entries, resolver, name: options.package_name ?? name, warn: report, ...options }) : [];
@@ -69,21 +71,10 @@ export function readDoc({ resolver, entries = [], pages = [], readme, name = "Do
 			x.document = parse(x.text, x.source.path, x.comment);
 		}
 	}
-	doc.find = name => doc.names.get(name) ?? doc.names.get(name.replace(/\(\)$/, "")) ?? doc.names.get(name.replace(/^[\w-]+\./, ""));
 	doc.parse = parse;
-	doc.linkFor = (href, from) => linkFor(doc, href, from);
-	return doc;
-
-	function parse(text, path, position) {
-		const linked = text.replace(/(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|(?<!`)(`+)(?!`)(?:[^`]|(?!\2(?!`))`)+?\2(?!`)|\{@link(?:code|plain)?\s+([^\s|}]+)(?:\s*\|\s*|\s+)?([^{}]*)\}|\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (all, fence, ticks, target, label, target2, label2) => {
-			if (fence || ticks) return all; // a code stays as it is
-			const to = target ?? target2;
-			if (!target && !/^[\w$.#]+$/.test(to)) return all;
-			const shown = (label || label2)?.trim();
-			return `[${shown || (/^\w+:/.test(to) ? to : `\`${to.replace(/^.*\.(?=\w+$)/, "")}\``)}](${/^\w+:/.test(to) ? to : `name:${to}`})`;
-		});
-		return { ...parseMarkdown(linked, { math }), path, position };
-	}
+	const versions = new Map;
+	doc.versionOf = path => { if (!versions.has(path)) versions.set(path, versionOf(resolver(path) ?? "")); return versions.get(path); };
+	return withFinders(doc);
 
 	function pageOf(path, source, is_home) {
 		const { text, front, lines } = withoutFront(source);
@@ -105,6 +96,29 @@ export function readDoc({ resolver, entries = [], pages = [], readme, name = "Do
 		};
 	}
 }
+
+function withFinders(doc) {
+	doc.find = name => doc.names.get(name) ?? doc.names.get(name.replace(/\(\)$/, "")) ?? doc.names.get(name.replace(/^[\w-]+\./, ""));
+	doc.linkFor = (href, from) => linkFor(doc, href, from);
+	return doc;
+}
+
+/**
+ * The index of a documentation as data: the pages with their sections, and the modules with their entries.
+ *
+ * @param {object} doc - From {@link readDoc}.
+ */
+export function createIndex(doc) {
+	return {
+		name: doc.name, repository: doc.repository,
+		pages: doc.pages.map(({ path, title, label, href, folder, order, is_home, front, document }) => ({ path, title, label, href, folder, order, is_home, is_hidden: Boolean(front.hidden), headings: headingsOf(document).map(({ id, text, level }) => ({ id, text, level })) })),
+		modules: doc.modules.map(x => ({ name: x.name, path: x.path, href: x.href, entries: x.entries.map(({ id, name, kind, href }) => ({ id, name, kind, href })) })),
+		names: [...doc.names].map(([name, { href, kind }]) => [name, { href, kind }]),
+	};
+}
+
+/** Makes from an index what the templates need for drawing a text. The entries themselves aren't in it. */
+export const docOf = (index, { math = true } = {}) => withFinders({ ...index, names: new Map(index.names), parse: makeParser(math) });
 
 const order = (a = "", b = "") => a.localeCompare(b, "en", { numeric: true });
 const withoutNumber = name => name.replace(/^\d+[-_. ]+(?=\D)/, "");
@@ -142,6 +156,18 @@ export function uniqueSlug(text, used) {
 	return count ? `${slug}-${count}` : slug;
 }
 
+// Parses a text, where the names of the code can be links: {@link Name} and [[Name]]
+const makeParser = math => function parse(text, path, position) {
+	const linked = text.replace(/(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|(?<!`)(`+)(?!`)(?:[^`]|(?!\2(?!`))`)+?\2(?!`)|\{@link(?:code|plain)?\s+([^\s|}]+)(?:\s*\|\s*|\s+)?([^{}]*)\}|\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (all, fence, ticks, target, label, target2, label2) => {
+		if (fence || ticks) return all; // a code stays as it is
+		const to = target ?? target2;
+		if (!target && !/^[\w$.#]+$/.test(to)) return all;
+		const shown = (label || label2)?.trim();
+		return `[${shown || (/^\w+:/.test(to) ? to : `\`${to.replace(/^.*\.(?=\w+$)/, "")}\``)}](${/^\w+:/.test(to) ? to : `name:${to}`})`;
+	});
+	return { ...parseMarkdown(linked, { math }), path, position };
+};
+
 // Where a link of a Markdown file goes: another page, a name of the code, a file that is copied, or the repository.
 function linkFor(doc, href, from) {
 	if (href.startsWith("name:")) {
@@ -158,7 +184,8 @@ function linkFor(doc, href, from) {
 	if (href.startsWith("#")) return { href };
 
 	const [, path, hash = ""] = href.match(/^([^#?]*)[^#]*(#.*)?$/);
-	const target = decodeURI(path.startsWith("/") ? path.slice(1) : Lilact.joinPaths(from ?? "", path));
+	let target = path.startsWith("/") ? path.slice(1) : Lilact.joinPaths(from ?? "", path);
+	try { target = decodeURI(target); } catch { /* it has a % that is only a % */ }
 	const page = pageAt(doc, target);
 	if (page) return { href: page.href + hash };
 	const module = doc.modules.find(x => x.path === target);

@@ -1,7 +1,7 @@
 import { useSite } from "lilact-doc";
 import { Flower, Icon } from "./Icon.jsx";
 
-/** The index at the side: the pages in their folders, and the modules with what is in them. */
+/** The index at the side: the pages in their folders, and the modules with what is in them. The sections of the page are only shown if there is no place for Contents. */
 export default function Sidebar() {
 	const { doc, page, url, options } = useSite();
 	const folders = Map.groupBy(doc.pages.filter(x => !x.front.hidden), x => x.folder);
@@ -48,5 +48,9 @@ const Group = ({ title, children }) => <section>{title && <h2>{title}</h2>}<ul>{
 
 function PageLink({ page: x }) {
 	const { page, url } = useSite();
-	return <li><a href={url(x.href)} aria-current={page.href === x.href ? "page" : undefined}>{x.label}</a></li>;
+	const is_current = page.href === x.href, sections = is_current ? page.headings.filter(y => y.level === 2) : [];
+	return <li>
+		<a href={url(x.href)} aria-current={is_current ? "page" : undefined}>{x.label}</a>
+		{sections.length > 1 && <ul className="sections">{sections.map(y => <li key={y.id}><a href={`#${y.id}`}>{y.text}</a></li>)}</ul>}
+	</li>;
 }

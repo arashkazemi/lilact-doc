@@ -1,4 +1,4 @@
-import { useSite } from "lilact-doc";
+import { Editable, useSite } from "lilact-doc";
 import { Highlighted } from "./Code.jsx";
 import Markdown from "./Markdown.jsx";
 
@@ -22,7 +22,7 @@ export default function Members({ title, members, path, others = [], level = 0 }
 				{!x.optional && !x.rest && x.is_param && <span className="required">required</span>}
 			</dt>
 			<dd>
-				<Text text={x.description} path={path}/>
+				{x.position ? <Editable of={x}><Text text={x.description} path={path}/></Editable> : <Text text={x.description} path={path}/>}
 				{x.deprecated && <div className="deprecated-text"><Text text={`Deprecated. ${typeof x.deprecated === "string" ? x.deprecated : ""}`} path={path}/></div>}
 				{x.default !== undefined && x.default !== "undefined" && !isTold(x) && <p className="default">Default <code>{x.default}</code></p>}
 				{x.members?.length > 0 && level < 2 && <Members members={x.members.map(y => ({ ...y, is_param: undefined }))} path={path} level={level + 1}/>}
