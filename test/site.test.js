@@ -25,7 +25,7 @@ function make(root, options) {
 	const project = findProject(root, options);
 	return { project, warnings, ...makeSite(project, { warn: x => warnings.push(x) }) };
 }
-const pagesOf = files => [...files.keys()].filter(x => x.endsWith(".html"));
+const pagesOf = files => [...files.keys()].filter(x => x.endsWith(".html") && !x.startsWith("assets/"));
 
 test("a project without any configuration", () => {
 	const { files, warnings, doc } = make(path.join(here, "project"), { config: undefined });

@@ -195,19 +195,26 @@ export function makeSite(project, { warn = () => {}, is_watching = false } = {})
 		for (const [, x] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) files.set(`assets/katex/${x}`, { copy: path.join(folder, x) });
 	}
 	if (site.is_live) {
-		const dist = path.join(path.dirname(require.resolve("lilact")));
-		for (const x of ["lilact.min.js", "lilact.react.min.js"]) files.set(`assets/lilact/${x}`, { copy: path.join(dist, x) });
-		const libraries = Object.fromEntries(Object.entries(options.libraries ?? {}).map(([name, x]) => {
+		const libraries = Object.entries(options.libraries ?? {}).map(([name, x]) => {
 			if (/^https?:/.test(x)) return [name, x];
-			const file = path.resolve(root, x), there = `assets/libraries/${name.replace(/[^\w.-]+/g, "-")}${path.extname(x)}`;
-			if (isFile(file)) files.set(there, { copy: file });
+			const file = path.resolve(root, x), there = `libraries/${name.replace(/[^\w.-]+/g, "-")}${path.extname(x)}`;
+			if (isFile(file)) files.set(`assets/${there}`, { copy: file });
 			else warn(`${x} is not found. It is the library ${name}.`);
-			return [name, there];
-		}));
-		const entry = project.entries[0]?.replace(/\.d\.([mc]?)ts$/, ".$1js"); // types can't run
+			return [name, `./${there}`];
+		});
+		const react = "./lilact/lilact.react.min.js";
+		const imports = { lilact: "./lilact/lilact.min.js", react, "react-dom": react, "react-dom/client": react, "react/jsx-runtime": react, ...Object.fromEntries(libraries) };
+		const dist = path.dirname(require.resolve("lilact"));
+		for (const x of ["lilact.min.js", "lilact.react.min.js"]) if (Object.values(imports).includes(`./lilact/${x}`)) files.set(`assets/lilact/${x}`, { copy: path.join(dist, x) });
+
+		// the examples can import the package
+		const name = project.package_name, entry = project.entries[0]?.replace(/\.d\.([mc]?)ts$/, ".$1js"); // types can't run
+		const sources = imports[name] ? new Map : sourcesOf(resolver(entry ?? "") && entry, resolver);
+		for (const [name, code] of sources) files.set(`assets/source/${name}`, code);
+
 		const colors = fs.readFileSync(path.join(own, "src/highlight.js"), "utf8").replace(/^export /gm, "");
-		files.set("assets/live.js", `${colors}\n${themeFile("live.js").replace("/* SETTINGS */", () => `Object.assign(settings, ${JSON.stringify({ name: project.package_name, entry, libraries })});`)}`);
-		for (const [name, code] of sourcesOf(resolver(entry ?? "") && entry, resolver)) files.set(`assets/source/${name}`, code); // they can import the package
+		files.set("assets/live.js", `${colors}\n${themeFile("live.js")}`);
+		files.set("assets/live.html", themeFile("live.html").replace("/* IMPORTS */", () => JSON.stringify({ imports })).replace("/* SETTINGS */", () => JSON.stringify({ name, entry: sources.size ? entry : undefined })));
 	}
 	for (const x of site.assets) {
 		const file = path.resolve(root, x);

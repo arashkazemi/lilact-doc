@@ -142,7 +142,7 @@ ${body}
 
 	const hasTitle = ({ blocks }) => blocks.some(x => x.t === "heading" && x.level === 1 || x.t === "html" && /<h1\b/i.test(x.text));
 	const MarkdownPage = ({ page }) => [!hasTitle(page.document) && h("h1", { key: "title" }, page.is_home && !page.front.title ? doc.name : page.title), h(templates.Markdown, { key: "text", document: page.document })];
-	for (const x of doc.pages) drawPage({ href: x.href, title: x.is_home ? doc.name : x.title, summary: x.summary, label: x.label, content: [MarkdownPage, { page: x }], editPath: x.path });
+	for (const x of doc.pages) drawPage({ href: x.href, title: x.is_home ? doc.name : x.title, summary: x.is_home && !x.front.description && doc.description || x.summary, label: x.label, content: [MarkdownPage, { page: x }], editPath: x.path });
 	for (const x of doc.modules) drawPage({ href: x.href, title: x.name, summary: x.document.blocks.length ? textOfBlocks(x.document) : x.entries.map(y => y.name).join(", "), label: x.name, content: [templates.Module, { module: x }], ids: x.entries.map(y => y.id) });
 	if (doc.modules.some(x => x.entries.length)) drawPage({ href: "api/index.html", title: "Index", label: "Index", content: [templates.Index, {}] });
 

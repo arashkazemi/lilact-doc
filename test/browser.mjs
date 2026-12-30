@@ -48,8 +48,16 @@ const TESTS = {
 	async "a library, and an example without its code"(page) {
 		await page.goto(`${address}library.html`);
 		await page.frameLocator("iframe").first().getByText("****").waitFor();
-		await page.frameLocator("iframe").last().getByText("Only the result").waitFor();
-		assert.equal(await page.locator(".live .code").last().isVisible(), false);
+		await page.frameLocator("iframe").nth(1).getByText("Only the result").waitFor();
+		assert.equal(await page.locator(".live .code").nth(1).isVisible(), false);
+	},
+	async "a router in an example"(page) {
+		await page.goto(`${address}library.html`);
+		const frame = page.frameLocator("iframe").last();
+		await frame.getByText("first").waitFor();
+		await frame.getByText("go").click();
+		await frame.getByText("second").waitFor();
+		assert.match(page.url(), /library\.html$/);
 	},
 	async "the search by the keyboard"(page) {
 		await page.goto(`${address}guide/themes.html`);

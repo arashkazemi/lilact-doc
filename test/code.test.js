@@ -116,3 +116,9 @@ test("links to names, but not inside a code", () => {
 	assert.equal(code.text.trim(), "{@link Box}");
 	assert.equal(last.text, "[`Box`](name:Box)");
 });
+
+test("the components of a package that only has its types", () => {
+	const x = only({ "a.d.ts": "/** A box. */\nexport declare const Box: React.ForwardRefExoticComponent<{ /** How large it is. */ size?: number } & React.RefAttributes<HTMLElement>>;" });
+	assert.equal(x.kind, "component");
+	assert.deepEqual(x.signatures[0].params[0].members.map(x => [x.name, x.type, x.description]), [["size", "number", "How large it is."]]);
+});

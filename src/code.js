@@ -433,7 +433,7 @@ function makeEntry({ find }) {
 		}
 
 		const type_text = typeIn(file, node.type);
-		const props_type = node.type?.t === "name type" && /(?:^|\.)(?:FC|FunctionComponent|VFC|ComponentType)$/.test(node.type.name) && node.type.args?.[0];
+		const props_type = node.type?.t === "name type" && /(?:^|\.)(?:FC|VFC|FunctionComponent|ComponentClass|ComponentType|(?:Named|ForwardRef)?ExoticComponent)$/.test(node.type.name) && node.type.args?.[0];
 		if (value?.t === "function" || overloads) {
 			const fn = value?.t === "function" ? value : node;
 			const is_component = /^[A-Z]/.test(name) && !/^[A-Z_\d]+$/.test(name) && (Boolean(props_type) || Boolean(fn.wrapper) || looksDrawn(file, fn) || /\bprops\b/.test(parsed.params[0]?.name ?? "") || /^(?:JSX\.Element|React\w*\.\w+|Node|ReactNode)$/.test(typeIn(file, fn.returns) ?? ""));
