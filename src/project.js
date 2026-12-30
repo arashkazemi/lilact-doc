@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { placesOf } from "./code.js";
+import { placesOf, readCode } from "./code.js";
 import { checkDoc } from "./check.js";
 import { createIndex, drawApp, drawSite, readDoc } from "./site.js";
 
@@ -51,8 +51,12 @@ export function findProject(folder, given = {}) {
 	const pages = findPages(options, listed, relative, entries).filter(x => x !== readme);
 	const repository = findRepository(options, pkg, root);
 
+	// The given files can be only parts of the package, so its own ones tell what can be imported from it
+	const exported = new Set, read = x => isFile(path.resolve(root, x)) ? fs.readFileSync(path.resolve(root, x), "utf8") : undefined;
+	if (options.entryPoints && entries.length) readCode({ entries: findEntries(pkg, root, listed), resolver: read, exported });
+
 	return {
-		root, out, config_file, options, repository, entries, pages, has_given_entries: Boolean(options.entryPoints), sources: listed.filter(x => isSource(x) && !x.endsWith(".d.ts")), readme: readme ?? (entries.length ? undefined : pages[0]),
+		root, out, config_file, options, repository, entries, exported: [...exported], pages, has_given_entries: Boolean(options.entryPoints), sources: listed.filter(x => isSource(x) && !x.endsWith(".d.ts")), readme: readme ?? (entries.length ? undefined : pages[0]),
 		package_name: pkg.name, name: options.name ?? pkg.name ?? path.basename(root), version: options.includeVersion === false ? undefined : pkg.version, description: options.description ?? pkg.description,
 		theme: path.resolve(root, options.theme),
 	};
@@ -207,10 +211,8 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 
 	const can_edit = options.editor;
 	if ((site.has_math || can_edit && options.math !== false) && !options.drawMath) {
-		const folder = path.dirname(require.resolve("katex"));
-		const css = fs.readFileSync(path.join(folder, "katex.min.css"), "utf8").replace(/,url\([^)]*\) format\("(?:woff|truetype)"\)/g, "");
-		files.set("assets/katex/katex.min.css", css);
-		for (const [, x] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) files.set(`assets/katex/${x}`, { copy: path.join(folder, x) });
+		const folder = path.join(own, "dist/katex");
+		for (const x of ["katex.min.css", ...fs.readdirSync(path.join(folder, "fonts")).map(x => `fonts/${x}`)]) files.set(`assets/katex/${x}`, { copy: path.join(folder, x) });
 	}
 	if (site.is_live || can_edit && options.live !== false) {
 		const libraries = Object.entries(options.libraries ?? {}).map(([name, x]) => {
@@ -227,11 +229,12 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 
 		// the examples can import the package
 		const name = project.package_name, entry = project.entries[0]?.replace(/\.d\.([mc]?)ts$/, ".$1js"); // types can't run
-		const parts = imports[name] ? new Map : sourcesOf(resolver(entry ?? "") && entry, resolver);
+		const parts = imports[name] ? new Map : sourcesOf(resolver(entry ?? "") && entry, resolver, readJSON(path.join(root, "package.json"))?.imports);
 		for (const [name, code] of parts) files.set(`assets/source/${name}`, code);
 
 		const colors = fs.readFileSync(path.join(own, "src/highlight.js"), "utf8").replace(/^export /gm, "");
-		const settings = { imports, name, entry: parts.size ? entry : undefined, sources: [...parts.keys()] };
+		const public_entries = doc.modules.flatMap(x => x.entries);
+		const settings = { imports, name, entry: parts.size ? entry : undefined, sources: [...parts.keys()], names: public_entries.map(x => x.name), default_name: public_entries.find(x => x.is_default)?.name };
 		files.set("assets/live.js", `${colors}\n${themeFile("live.js").replace("/* SETTINGS */", () => JSON.stringify(settings))}`);
 		files.set("assets/live.html", themeFile("live.html"));
 	}
@@ -272,12 +275,17 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 }
 
 // The files that are needed for running the package in a page. Their imports get the full names, so the page has nothing to search for.
-function sourcesOf(entry, resolver) {
+function sourcesOf(entry, resolver, subpaths = {}) {
 	const found = new Map;
 	const visit = name => {
 		if (found.has(name)) return;
 		found.set(name, resolver(name));
-		if (/\.[mc]?[jt]sx?$/.test(name)) found.set(name, found.get(name).replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.[^"'\n]+)\2/g, (whole, before, quote, from) => {
+		if (/\.[mc]?[jt]sx?$/.test(name)) found.set(name, found.get(name).replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])([.#][^"'\n]+)\2/g, (whole, before, quote, from) => {
+			if (from.startsWith("#")) {
+				from = subpathOf(from, subpaths);
+				if (!from?.startsWith(".")) return from ? `${before}${quote}${from}${quote}` : whole;
+				from = `${path.posix.relative(path.posix.dirname(name), ".") || "."}/${from.slice(2)}`;
+			}
 			const file = placesOf(from, name).find(x => resolver(x) !== undefined);
 			if (file === undefined) return whole;
 			visit(file);
@@ -287,6 +295,17 @@ function sourcesOf(entry, resolver) {
 	};
 	if (entry) visit(entry);
 	return found;
+}
+
+// What a name with # stands for, by the "imports" of the package.json
+function subpathOf(name, subpaths) {
+	for (const [key, value] of Object.entries(subpaths)) {
+		const [begin, end] = key.split("*");
+		if (end === undefined ? name !== key : !name.startsWith(begin) || !name.endsWith(end)) continue;
+		let x = value;
+		while (x && typeof x === "object") x = Object.entries(x).find(([condition]) => /^(?:development|browser|import|module|default)$/.test(condition))?.[1];
+		return typeof x === "string" ? x.replaceAll("*", name.slice(begin.length, end ? -end.length : undefined)) : undefined;
+	}
 }
 
 const MARK = ".lilact-doc"; // it has the list of the files that are written, so only these are removed the next time

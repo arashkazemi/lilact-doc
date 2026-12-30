@@ -2,8 +2,7 @@
 	Draws the formulas. It is the only place that knows KaTeX, so another library can take its place with the option `drawMath`.
 */
 
-import katex from "katex";
-import "katex/contrib/mhchem"; // \ce{2H2 + O2 -> 2H2O}
+import katex from "../dist/katex/katex.js"; // made by scripts/build.mjs, with the formulas of chemistry: \ce{2H2 + O2 -> 2H2O}
 
 /**
  * @param {string} formula - In the language of LaTeX.

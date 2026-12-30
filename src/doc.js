@@ -24,12 +24,12 @@ export const KINDS = { component: "Components", hook: "Hooks", function: "Functi
  * @param {boolean} [options.math] - Whether `$` begins a formula.
  * @returns {object} The pages, the modules with their entries, and `find(name)`, `parse(markdown, path)` and `linkFor(href, path)`.
  */
-export function readDoc({ resolver, entries = [], pages = [], readme, name = "Documentation", version, description, repository, math = true, sort = "kind", warn = () => {}, ...options }) {
-	const doc = { name, package_name: options.package_name, version, description, repository, options, warnings: [] };
+export function readDoc({ resolver, entries = [], pages = [], readme, name = "Documentation", version, description, repository, math = true, sort = "kind", warn = () => {}, exported, ...options }) {
+	const doc = { name, package_name: options.package_name, version, description, repository, options, warnings: [], exported: new Set(exported) };
 	const parse = makeParser(math);
 	const report = message => { doc.warnings.push(message); warn(message); };
 
-	doc.modules = entries.length ? readCode({ entries, resolver, name: options.package_name ?? name, warn: report, ...options }) : [];
+	doc.modules = entries.length ? readCode({ entries, resolver, name: options.package_name ?? name, warn: report, ...options, exported: doc.exported }) : [];
 	for (const x of doc.modules) x.href = `api/${x.id}.html`;
 
 	// The Markdown file beside a module belongs to it

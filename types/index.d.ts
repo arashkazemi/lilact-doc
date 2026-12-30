@@ -66,6 +66,8 @@ export interface Doc {
 	modules: Module[];
 	/** What couldn't be read. */
 	warnings: string[];
+	/** All the names that the code exports, also the ones without an entry. `*` stands for the ones of a package that can't be read. */
+	exported: Set<string>;
 	/** Finds what is documented with a name, like `Button` or `Store.close`. */
 	find(name: string): Entry | { href: string; kind: string; name: string } | undefined;
 	/** Parses a Markdown text. The path is of the file that it comes from, for its links. */

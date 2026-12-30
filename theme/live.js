@@ -4,12 +4,13 @@
 */
 
 const page = new URL("live.html", import.meta.url).href;
-const { imports, sources, name, entry } = /* SETTINGS */; // only these files are given to a frame, whatever it asks for
+const { imports, sources, name, entry, names, default_name } = /* SETTINGS */; // only these files are given to a frame, whatever it asks for
 
+const settings = { name, entry, default_name, has_libraries: Object.keys(imports).length > 5 };
 const textOf = path => fetch(new URL(path, import.meta.url)).then(x => { if (!x.ok) throw new Error(`${path} can't be loaded.`); return x.text(); });
 let loaded, package_sources;
 const loadModules = () => loaded ??= Promise.all(Object.entries(imports).map(async ([x, url]) => [x, { url, text: /^https?:/.test(url) ? undefined : await textOf(url) }])).then(Object.fromEntries);
-const loadSources = code => entry && code.includes(name) ? package_sources ??= Promise.all(sources.map(async x => [x, await textOf(`source/${x}`)])).then(Object.fromEntries) : undefined;
+const loadSources = code => entry && (code.includes(name) || names.some(x => code.includes(x))) ? package_sources ??= Promise.all(sources.map(async x => [x, await textOf(`source/${x}`)])).then(Object.fromEntries) : undefined;
 
 /**
  * Makes a frame for an example. Where the page can be edited, the frame is closed: what runs in it can't read what the page keeps, and
@@ -32,7 +33,7 @@ new MutationObserver(() => { for (const x of boxes.values()) x.view.contentWindo
 addEventListener("message", ({ data, source }) => {
 	const box = boxes.get(data?.lilactDoc);
 	if (!box || source !== box.view.contentWindow) return;
-	if (data.begins) loadModules().then(modules => source.postMessage({ modules, settings: { name, entry } }, "*"), error => { box.problem.textContent = error.message; box.problem.hidden = false; });
+	if (data.begins) loadModules().then(modules => source.postMessage({ modules, settings }, "*"), error => { box.problem.textContent = error.message; box.problem.hidden = false; });
 	if (data.ready) run(box.view, box.input.value);
 	if (data.height !== undefined) box.view.style.height = `${Math.min(1200, data.height)}px`;
 	if (data.error !== undefined) {
@@ -107,7 +108,7 @@ function tryExample(code, { signal, time = 15000 } = {}) {
 		const finish = result => { clearTimeout(timeout); outer.remove(); resolve(result); };
 		const listen = ({ data, source }) => {
 			if (!view || source !== view.contentWindow || !data) return;
-			if (data.begins) loadModules().then(modules => source.postMessage({ modules, settings: { name, entry } }, "*"), error => finish({ error: { message: error.message } }));
+			if (data.begins) loadModules().then(modules => source.postMessage({ modules, settings }, "*"), error => finish({ error: { message: error.message } }));
 			if (data.ready) run(view, code).catch(error => finish({ error: { message: error.message } }));
 			if (data.error) finish({ error: { message: String(data.error.message).slice(0, 500), line: Number.isInteger(data.error.line) ? data.error.line : undefined } });
 			else if (data.error === null) setTimeout(finish, 150, { text: String(data.text ?? "") }); // an effect can still fail

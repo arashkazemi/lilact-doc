@@ -61,6 +61,27 @@ test("every link and every file is there", () => {
 	}
 });
 
+test("a folder without a package.json", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
+	fs.writeFileSync(path.join(root, "README.md"), "# A\n\n```jsx live\n<b>1</b>\n```\n");
+	assert.ok(make(root).files.has("assets/live.html"));
+	fs.rmSync(root, { recursive: true });
+});
+
+test("the names with # in a package", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
+	const write = (name, text) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), text); };
+	write("package.json", JSON.stringify({ name: "a", imports: { "#is-dev": { types: "./x.d.ts", node: "./no.ts", browser: { development: "./src/deep/yes.ts" }, default: "./no.ts" }, "#parts/*.js": "./src/parts/*.ts", "#date": "date-fns" } }));
+	write("README.md", "# A\n\n```jsx live\nimport { a } from \"a\"; a\n```\n");
+	write("src/index.ts", "import is from '#is-dev';\nimport { b } from \"#parts/b.js\";\nimport d from \"#date\";\nexport const a = is + b;\n");
+	write("src/deep/yes.ts", "import { b } from \"#parts/b.js\";\nexport default 1;\n");
+	write("src/parts/b.ts", "export const b = 2;\n");
+	const { files } = make(root);
+	assert.deepEqual(files.get("assets/source/src/index.ts").split("\n").slice(0, 3), ["import is from './deep/yes.ts';", "import { b } from \"./parts/b.ts\";", "import d from \"date-fns\";"]);
+	assert.equal(files.get("assets/source/src/deep/yes.ts").split("\n")[0], "import { b } from \"../parts/b.ts\";");
+	fs.rmSync(root, { recursive: true });
+});
+
 test("what is turned off isn't in the site", () => {
 	const { files } = make(path.join(here, "project"), { math: false, search: false, pwa: false, live: false, code: false });
 	assert.deepEqual([...files.keys()].filter(x => /katex|assets\/lilact|live|search|sw\.js|manifest|api\//.test(x)), []);
@@ -92,6 +113,16 @@ test("the options of typedoc", () => {
 	assert.deepEqual([project.entries, project.name, path.basename(project.out)], [["lib/a.js", "lib/b1.js"], "Another name", "docs"]);
 	assert.match(files.get("index.html"), /href="https:\/\/a\.b"[^>]*>Blog/);
 	assert.throws(() => findProject(folder({ "lilact-doc.json": { entryPoint: "a" } })), /"entryPoint", that is not known/);
+});
+
+test("the imports of the examples, when the files are given by hand", () => {
+	const wrongOf = more => make(folder({
+		"package.json": { name: "a", main: "src/index.js" }, "src/index.js": "import * as redux from \"redux\";\nexport { redux };\nexport * from \"./one.js\";", "src/one.js": "/** One. */\nexport const one = 1;",
+		"README.md": "# A\n\n```js\nimport { one, redux, two } from \"a\";\n```\n", ...more,
+	})).check().problems.filter(x => x.is_wrong).map(x => x.message);
+	const found = ["An example imports two, that a doesn't export."];
+	assert.deepEqual(wrongOf({}), found);
+	assert.deepEqual(wrongOf({ "lilact-doc.json": { entryPoints: ["src/one.js"] } }), found);
 });
 
 test("own templates and styles", () => {

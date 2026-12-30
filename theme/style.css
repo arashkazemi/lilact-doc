@@ -108,6 +108,7 @@ main { min-width: 0; padding: 48px 56px 96px; }
 
 /* The text */
 .text > :first-child { margin-top: 0; }
+.text { overflow-wrap: break-word; }
 .text h1, .text h2, .text h3 { font-family: var(--title-font); font-weight: 500; color: var(--strong); text-wrap: balance; overflow-wrap: break-word; }
 .text h1 { margin: 0 0 24px; font-size: clamp(30px, 5vw, 42px); line-height: 1.12; letter-spacing: -.06em; }
 .text h2 { margin: 56px 0 16px; font-size: 27px; line-height: 1.2; letter-spacing: -.055em; }

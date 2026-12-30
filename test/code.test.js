@@ -21,6 +21,11 @@ test("the kinds", () => {
 	assert.equal(doc.find("Store.close").href, "api/my-package.html#Store.close");
 });
 
+test("the name of a default export that is wrapped", () => {
+	const { modules: [{ entries: [entry] }] } = readDoc({ name: "area", resolver: x => ({ "a.tsx": "/** A field. */\nconst Area = (props: { rows: number }, ref) => <textarea ref={ref}/>;\nexport default React.memo(/* pure */ React.forwardRef(Area));" })[x], entries: ["a.tsx"] });
+	assert.deepEqual([entry.name, entry.kind, entry.is_default], ["Area", "component", true]);
+});
+
 test("the order", () => {
 	const code = "export type B = 1; export function c() {} export type A = 1;";
 	const names = sort => read(code, { sort }).modules[0].entries.map(x => x.name).join("");

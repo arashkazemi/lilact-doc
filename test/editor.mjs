@@ -363,6 +363,17 @@ export default () => {
 			assert.match(await page.title(), /^Script/);
 		});
 	},
+	async "what an example leaves out is completed"(page) {
+		await withProject(async ({ url }) => {
+			await page.goto(`${url}start.html`);
+			await page.locator("iframe").first().waitFor();
+			const run = code => page.evaluate(code => lilactDocLive.tryExample(code), code);
+			assert.deepEqual(await run("const { count } = useCounter(4);\nconst [text] = useState(\"times\");\n\nreturn (\n\t<Button>{count} {text}</Button>\n)"), { text: "4 times" });
+			assert.deepEqual(await run("// useMemo and Card aren't used\nimport { Button } from \"petal-ui\";\nconst useCounter = 3;\n<Button>{useCounter}</Button>"), { text: "3" });
+			assert.deepEqual(await run("// one\nimport { useState } from \"react\";\n\nconst [a] = useState(1);\nreturn <b>{a.b.c}</b>;"), { error: { message: "Cannot read properties of undefined (reading 'c')", line: 4 } });
+			assert.equal((await run("const Card = 1;\nreturn <Buton/>;")).error.message, "Buton is not defined");
+		});
+	},
 	async "the assistant proposes, and the person decides"(page) {
 		const call = (name, args) => ({ index: 0, id: `c${Math.random()}`, function: { name, arguments: JSON.stringify(args) } });
 		const steps = [

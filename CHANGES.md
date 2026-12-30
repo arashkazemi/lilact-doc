@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3.1
+
+- An example needs no imports for the hooks and for what your package exports, and the inside of a component is enough, like `const [n, set] = useState(0); return <b>{n}</b>`. Many READMEs are written like this.
+- The names with `#` in the `imports` of a `package.json` work in the examples.
+- An error in a component tells its line too. A library that is missing is told by its name.
+- The components of a package that is made for React are always given React's elements, so an example without an import of `react` works too.
+- Some libraries that need React as soon as they are loaded failed now and then.
+- `export default memo(forwardRef(Button))` is documented as the component `Button`.
+- A long address doesn't make a page wider than a phone.
+- `--check` doesn't call an import wrong anymore, if its name is exported but isn't in the documentation.
+- The installation is 4 MB smaller. The needed part of KaTeX is inside lilact-doc now, instead of the whole package. Formulas work as before.
+
 ## 0.3.0
 
 - **An assistant**, while you are editing. It works with OpenRouter, or with any other address that understands the same requests, also on your own computer. It reads the pages and the code, tries its examples, and proposes texts at their places in the page. You accept, edit or refuse each of them. It runs only in the page: closing it ends everything, and the server never sees the key.

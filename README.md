@@ -270,7 +270,7 @@ $$
 Water is made by $\ce{2H2 + O2 -> 2H2O}$.
 ```
 
-The formulas are drawn while the site is made, so the readers get no script for them. `$5 or $10` stays as it is. A mistake in a formula is shown at its place. To draw them with something else than KaTeX, see [`drawMath`](#in-your-own-program).
+The formulas are drawn while the site is made, so the readers get no script for them. `$5 or $10` stays as it is. A mistake in a formula is shown at its place. KaTeX is a part of lilact-doc, so there is nothing else to install. To draw them with something else, see [`drawMath`](#in-your-own-program).
 
 ### Live examples
 
@@ -288,7 +288,15 @@ export default function App() {
 ```
 ````
 
-The readers can change it, and see the result while they are typing. The state stays as it is. What is shown is the default export, or what is given to `render(<App/>)`, or simply the last value, like `<b>{1 + 2}</b>`.
+The readers can change it, and see the result while they are typing. The state stays as it is. What is shown is the default export, or what is given to `render(<App/>)`, or simply the last value, like `<b>{1 + 2}</b>`. The inside of a component is also enough, and so is an example without its imports: the hooks and the names of your package are imported for it.
+
+````md
+```tsx live
+const [count, setCount] = useState(0);
+
+return <Button onPress={() => setCount(count + 1)}>Pressed {count} times</Button>;
+```
+````
 
 - JSX and TypeScript work, and `react` and `lilact` can be imported.
 - Your own package can be imported by its name. Its sources are put into the site, so it runs without being published or built.

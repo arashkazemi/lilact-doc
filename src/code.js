@@ -29,9 +29,10 @@ const parseTree = code => {
  * @param {string[]} options.entries - The paths of the files that others import.
  * @param {(path: string) => string | undefined} options.resolver - Gives the source of a file, or `undefined` if there is none.
  * @param {(message: string) => void} [options.warn]
+ * @param {Set<string>} [options.exported] - Gets all the names that are exported, also without an entry. `*` stands for the ones of a package that can't be read.
  * @returns {Array} The modules, with their entries.
  */
-export function readCode({ entries, resolver, warn = () => {}, isExcluded = () => false, name: package_name = "", excludeNotDocumented = false }) {
+export function readCode({ entries, resolver, warn = () => {}, isExcluded = () => false, name: package_name = "", excludeNotDocumented = false, exported = new Set }) {
 	const files = new Map;
 
 	function readFile(path) {
@@ -95,8 +96,15 @@ export function readCode({ entries, resolver, warn = () => {}, isExcluded = () =
 			else if (x.from) {
 				const from = fileFrom(x.from, file.path);
 				if (from) for (const name of exportsOf(from, seen)) if (name !== "default") yield name;
+				if (!from) exported.add("*");
 			}
 		}
+	}
+
+	// export default memo(forwardRef(Button))
+	function nameInside(value) {
+		while (value?.t === "call" && value.args?.length) value = value.args[0];
+		return /^[A-Z]/.test(value?.name) ? value.name : undefined;
 	}
 
 	const makers = makeEntry({ find, warn });
@@ -108,6 +116,7 @@ export function readCode({ entries, resolver, warn = () => {}, isExcluded = () =
 		moduleOf(file).is_entry = true;
 
 		for (const name of new Set(exportsOf(file))) {
+			exported.add(name);
 			const found = findExport(file, name);
 			if (!found?.node || isExcluded(found.file.path)) continue;
 
@@ -117,7 +126,7 @@ export function readCode({ entries, resolver, warn = () => {}, isExcluded = () =
 				if (other.name !== name && name !== "default") other.also = [...other.also ?? [], name];
 				continue;
 			}
-			const entry = makers.make(found, name === "default" ? found.name || nameOfFile(found.file.path, package_name) : name);
+			const entry = makers.make(found, name === "default" ? found.name || nameInside(found.node.value) || nameOfFile(found.file.path, package_name) : name);
 			if (!entry || excludeNotDocumented && !entry.comment) continue;
 			entry.is_default = name === "default" || undefined;
 			entry_of.set(id, entry);

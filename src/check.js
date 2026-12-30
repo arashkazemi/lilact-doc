@@ -68,9 +68,9 @@ export function checkDoc(doc, { hasFile } = {}) {
 		}
 		for (const { info, text } of codesOf(document.blocks)) {
 			// the types can come from another file, so only the others are checked
-			if (doc.package_name && doc.modules.length && !doc.warnings?.length) for (const [, names, from] of text.matchAll(/\bimport\s+(?!type\b)(?:\w+\s*,\s*)?\{([^{}]*)\}\s*from\s*["']([^"']+)["']/g)) {
+			if (doc.package_name && doc.modules.length && !doc.warnings?.length && !doc.exported.has("*")) for (const [, names, from] of text.matchAll(/\bimport\s+(?!type\b)(?:\w+\s*,\s*)?\{([^{}]*)\}\s*from\s*["']([^"']+)["']/g)) {
 				if (from !== doc.package_name) continue;
-				for (const x of names.replace(/\/\/.*|\/\*[^]*?\*\//g, "").split(",").map(x => x.trim()).filter(x => !x.startsWith("type ")).map(x => x.split(/\s+as\s+/)[0])) if (/^[\w$]+$/.test(x) && !doc.names.has(x)) report(`An example imports ${x}, that ${from} doesn't export.`);
+				for (const x of names.replace(/\/\/.*|\/\*[^]*?\*\//g, "").split(",").map(x => x.trim()).filter(x => !x.startsWith("type ")).map(x => x.split(/\s+as\s+/)[0])) if (/^[\w$]+$/.test(x) && !doc.exported.has(x)) report(`An example imports ${x}, that ${from} doesn't export.`);
 			}
 			if (!/\blive\b/.test(info)) continue;
 			try { Lilact.transpileJSX(text, { path: "example.tsx", appendSourcemap: false }); }

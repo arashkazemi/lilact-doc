@@ -28,4 +28,10 @@ test("what is wrong in the pages", () => {
 	assert.match(found[5], /^An example can't run: /);
 	assert.equal(found.length, 6);
 	assert.deepEqual(wrong({ "a.md": "[f](no.md)" }, { hasFile: undefined }), []);
+
+	// what is exported from another package has no entry
+	const using = "```js\nimport { b, c } from \"a\";\n```\n", a = "/** A. */\nexport const a = 1;\n";
+	assert.deepEqual(wrong({ "a.md": using, "a.js": `${a}import * as b from "b";\nexport { b };\nexport { c } from "c";` }), []);
+	assert.deepEqual(wrong({ "a.md": using, "a.js": `${a}export * from "b";` }), []);
+	assert.equal(wrong({ "a.md": using, "a.js": `${a}export { b } from "b";` }).length, 1);
 });
