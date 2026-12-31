@@ -144,7 +144,7 @@ const TESTS = {
 	},
 	async "help with formulas"(page) {
 		const { type, press } = await component(page);
-		const formula = async x => { const text = () => page.locator(".math-source").innerText(); await until(async () => (await text()).replace(/\n+/g, "\n") === `$$\n${x}\n$$`, `it is ${x}`).catch(async () => assert.equal(await text(), x)); };
+		const formula = async x => { const text = () => page.locator(".math-source").innerText(); await until(async () => (await text()).trim().replace(/\n+/g, "\n") === `$$\n${x}\n$$`, `it is ${x}`).catch(async () => assert.equal(await text(), x)); };
 		await page.getByText("The end.").click();
 		await press("End", "Enter");
 		await type("/for");
@@ -168,7 +168,7 @@ const TESTS = {
 	},
 	async "a formula is filled in by its fields"(page) {
 		const { type, press } = await component(page);
-		const formula = async x => { const now = async () => (await page.locator(".math-source").innerText()).replace(/\n+/g, "\n"); await until(async () => await now() === `$$\n${x}\n$$`, `it is ${x}`, 3000).catch(async () => assert.equal(await now(), x)); };
+		const formula = async x => { const now = async () => (await page.locator(".math-source").innerText()).trim().replace(/\n+/g, "\n"); await until(async () => await now() === `$$\n${x}\n$$`, `it is ${x}`, 3000).catch(async () => assert.equal(await now(), x)); };
 		const put = async name => { await page.getByRole("searchbox").fill(name); await press("Enter"); };
 		await page.getByText("The end.").click();
 		await press("End", "Enter");
@@ -237,7 +237,9 @@ const TESTS = {
 			const transfer = new DataTransfer;
 			for (const [type, x] of Object.entries(data)) type === "file" ? transfer.items.add(new File(["x"], x, { type: "image/png" })) : transfer.setData(type, x);
 			const { shadowRoot } = document.querySelector("#app > div");
-			shadowRoot.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true, composed: true }));
+			const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true });
+			Object.defineProperty(event, "clipboardData", { value: transfer }); // Firefox makes an empty one for an event of a script
+			shadowRoot.activeElement.dispatchEvent(event);
 		}, data);
 		await page.getByText("The end.").click();
 		await press("End", "Enter");
@@ -425,14 +427,15 @@ const TESTS = {
 			let lost = 0;
 			await page.route("**/lilact-doc-api", async route => {
 				const is_write = JSON.parse(route.request().postData()).action === "write", answer = await route.fetch().catch(() => undefined);
-				if (!answer || is_write && lost++ < 2) return route.abort();
+				if (is_write) lost++;
+				if (!answer || is_write && lost < 3) return route.abort();
 				await route.fulfill({ response: answer });
 			});
 			await page.goto(`${url}start.html#${begin.split("#")[1]}`);
 			await page.locator(".edit-box p").first().click();
 			await page.keyboard.press("End");
 			await page.keyboard.type(" One.");
-			await until(() => lost >= 2 && /One\./.test(read("docs/01-start.md")), "it is sent again without writing more");
+			await until(() => lost >= 2 && /One\./.test(read("docs/01-start.md")), "it is sent again without writing more", 20000).catch(async error => { throw new Error(`${error.message}. Lost: ${lost}, ${await page.locator(".edit-state").innerText()}, ${JSON.stringify(read("docs/01-start.md").slice(0, 90))}`); });
 			await page.locator(".edit-state", { hasText: /^Saved$/ }).waitFor();
 			if (name !== "chromium") return; // the pages without the server need a service worker, that isn't in all of the test browsers
 
@@ -457,6 +460,20 @@ const TESTS = {
 				await until(() => /One\. Two\. Three\./.test(read("docs/01-start.md")), "all is there", 20000);
 			}
 			finally { await again.stop(); }
+		});
+	},
+	async "--edit: a click on a text that is changed at this moment"(page) {
+		await withProject(async ({ begin, read, write }) => {
+			await page.goto(begin.replace("#", "start.html#"));
+			const text = page.locator(".edit-box .finished p").first();
+			await text.waitFor();
+			const { x, y } = await text.boundingBox();
+			await page.mouse.move(x + 20, y + 10);
+			await page.mouse.down();
+			write("docs/01-start.md", read("docs/01-start.md").replace("Draw a button", "Draw two buttons"));
+			await page.getByText("Draw two buttons").waitFor();
+			await page.mouse.up();
+			await page.locator(".edit-box .source-text", { hasText: "Draw two buttons" }).waitFor();
 		});
 	},
 	async "--edit: two projects at the same address"(page) {
@@ -527,6 +544,7 @@ const TESTS = {
 			await until(() => read("docs/01-start.md").includes("on on Late "), "it goes on");
 
 			// the other page has the new one too
+			await second.getByText("Late").waitFor();
 			await second.locator("article p").first().click();
 			await second.locator(".edit-box .source-text").waitFor();
 			await second.close();
@@ -693,6 +711,30 @@ const TESTS = {
 			await page.frameLocator(".app-view").getByText("Now").waitFor();
 		}, undefined, { more: ["--files", "--no-bundler"] });
 	},
+	async "--files: the app takes what is new"(page) {
+		const prepare = folder => {
+			fs.mkdirSync(path.join(folder, "public"));
+			for (const x of ["lilact.js"]) fs.copyFileSync(path.join(root, "node_modules/lilact/dist/lilact.min.js"), path.join(folder, "public", x));
+			fs.writeFileSync(path.join(folder, "public/index.html"), "<!doctype html><link rel=\"stylesheet\" href=\"a.css\"><body><div id=\"app\"></div><script type=\"module\" src=\"lilact.js\"></script><script type=\"text/jsx\" src=\"main.jsx\"></script>");
+			fs.writeFileSync(path.join(folder, "public/a.css"), "button { color: rgb(1, 2, 3) }");
+			fs.writeFileSync(path.join(folder, "public/main.jsx"), "import { Count } from './Count.jsx'; Lilact.createRoot(document.getElementById('app')).render(<Count/>);");
+			fs.writeFileSync(path.join(folder, "public/Count.jsx"), "import { useState } from 'lilact'; export function Count() { const [n, set] = useState(0); return <button onClick={() => set(n + 1)}>a{n}</button>; }");
+		};
+		await withProject(async ({ begin, read, write }) => {
+			const app = page.frameLocator(".app-view"), button = app.locator("button"), change = (name, a, b) => write(name, read(name).replace(a, b));
+			await page.goto(begin);
+			await page.getByRole("button", { name: "App", exact: true }).click();
+			await button.click();
+			await app.getByText("a1").waitFor();
+			change("public/Count.jsx", ">a{n}", ">b{n}");
+			await app.getByText("b1").waitFor();
+			change("public/a.css", "1, 2, 3", "4, 5, 6");
+			await until(() => button.evaluate(x => getComputedStyle(x).color === "rgb(4, 5, 6)"), "it has the new style");
+			assert.equal(await button.innerText(), "b1");
+			change("public/main.jsx", "<Count/>", "<i><Count/></i>"); // the first file begins again
+			await app.locator("i").getByText("b0").waitFor();
+		}, undefined, { more: ["--files", "--no-bundler"], prepare });
+	},
 	async "--files: the templates"(page) {
 		await withProject(async ({ begin, read, folder }) => {
 			const area = page.locator(".code-editor textarea"), state = page.locator(".code-state"), frame = page.frameLocator(".preview:not(.is-coming)");
@@ -712,7 +754,7 @@ const TESTS = {
 
 			// mistakes that only show when it runs, and one that never ends
 			await typeAfter("<b id=\"mine\">", "{doc.nothing.at}");
-			await state.getByText("Cannot read properties of undefined").waitFor();
+			await state.getByText(/undefined/).waitFor(); // every browser has its own words for it
 			assert.equal(await frame.locator("#mine").innerText(), "mine", "the last good one stays");
 			assert.equal(read("doc-theme/Header.jsx"), good);
 			await page.getByRole("button", { name: "Save it anyway" }).click();
@@ -835,8 +877,10 @@ export default () => {
 			const run = code => page.evaluate(code => lilactDocLive.tryExample(code), code);
 			assert.deepEqual(await run("const { count } = useCounter(4);\nconst [text] = useState(\"times\");\n\nreturn (\n\t<Button>{count} {text}</Button>\n)"), { text: "4 times" });
 			assert.deepEqual(await run("// useMemo and Card aren't used\nimport { Button } from \"petal-ui\";\nconst useCounter = 3;\n<Button>{useCounter}</Button>"), { text: "3" });
-			assert.deepEqual(await run("// one\nimport { useState } from \"react\";\n\nconst [a] = useState(1);\nreturn <b>{a.b.c}</b>;"), { error: { message: "Cannot read properties of undefined (reading 'c')", line: 4 } });
-			assert.equal((await run("const Card = 1;\nreturn <Buton/>;")).error.message, "Buton is not defined");
+			const { error } = await run("// one\nimport { useState } from \"react\";\n\nconst [a] = useState(1);\nreturn <b>{a.b.c}</b>;");
+			assert.match(error.message, /undefined/); // every browser has its own words for it
+			assert.equal(error.line, 4);
+			assert.match((await run("const Card = 1;\nreturn <Buton/>;")).error.message, /Buton/);
 		});
 	},
 	async "the assistant proposes, and the person decides"(page) {
@@ -942,12 +986,14 @@ export default () => {
 			let login;
 			await page.route("https://openrouter.ai/**", async route => {
 				const request = route.request(), address = new URL(request.url());
-				if (address.pathname === "/auth") { login = Object.fromEntries(address.searchParams); return route.fulfill({ status: 200, contentType: "text/html", body: `<script>location.href = ${JSON.stringify(`${login.callback_url}?code=the-code`)}</script>` }); }
+				if (address.pathname === "/auth") { login = Object.fromEntries(address.searchParams); return route.abort(); }
 				if (address.pathname.endsWith("/auth/keys")) { Object.assign(login, request.postDataJSON()); return route.fulfill({ json: { key: "own-key" }, headers: { "Access-Control-Allow-Origin": "*" } }); }
 				return route.fulfill({ json: { data: [{ id: "a/model" }] }, headers: { "Access-Control-Allow-Origin": "*" } });
 			});
 			await page.getByLabel("Model").fill("a/model");
 			await page.getByRole("button", { name: "Connect to OpenRouter" }).click();
+			await until(() => login, "it goes to OpenRouter");
+			await page.goto(`${login.callback_url}?code=the-code`); // as OpenRouter does
 			await ask.waitFor();
 			assert.equal(page.url(), `${url}start.html`);
 			assert.equal(login.code, "the-code");

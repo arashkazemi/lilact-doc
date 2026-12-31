@@ -35,3 +35,9 @@ test("what GitHub adds", () => {
 test("the colors of HTML that isn't finished", () => {
 	for (const text of ["<a", "<script>", "<style> a", "<a href=\"", "x <b> <c", "<script>1</style>"]) assert.equal(highlight(text, "html").map(x => x.text).join(""), text);
 });
+
+test("a division isn't the beginning of a pattern", () => {
+	const kinds = code => highlight(code, "jsx").filter(x => x.kind === "regex").map(x => x.text);
+	assert.deepEqual(kinds("<g a={`${(i * 360) / n}`}/>;\nlist[0] / 2; f(a) / 2 / b"), []);
+	assert.deepEqual(kinds("x = /a+/g; f(/b/)"), ["/a+/g", "/b/"]);
+});

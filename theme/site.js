@@ -207,7 +207,7 @@
 		addEventListener("hashchange", () => { if (takeToken()) location.reload(); });
 		const start = is_asked => import("./editor.js").then(x => x.startEditing({ kind: edit, token, is_asked }));
 		const has_drafts = (() => { try { return localStorage.getItem(`lilact-doc-edits:${root}`); } catch {} })();
-		if (edit === "server" || has_drafts) start(false);
+		if (edit === "server" || has_drafts) start(false).catch(error => { console.error(error); }); // the page can be left while it loads
 		else {
 			const button = document.createElement("button");
 			Object.assign(button, { type: "button", className: "round pen", innerHTML: "<svg class=\"icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20l1-4L16.5 4.5l3 3L8 19zM14 7l3 3\"/></svg>" });

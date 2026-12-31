@@ -98,7 +98,7 @@ function FileEditor({ app, file }) {
 		<CodeEditor value={text} path={path} label={path} problem={problem} onChange={file.change} onSave={() => file.save()} onEnter={() => app.closeText()} onLeave={() => afterPress(() => file.is_saved || file.save())} editorRef={editor}/>
 		<div className={`code-state${problem ? " is-wrong" : ""}`} role="status">
 			{problem && !asked ? <>
-				<p><strong>{is_saved ? "Saved with a mistake." : "Not saved."}</strong> {problem.line !== undefined && <button type="button" className="plain" onClick={() => editor.current.goTo(problem.line, problem.column)}>Line {problem.line + 1}</button>} {problem.message}</p>
+				<p><strong>{is_saving ? "Saving." : is_saved ? "Saved with a mistake." : "Not saved."}</strong> {problem.line !== undefined && <button type="button" className="plain" onClick={() => editor.current.goTo(problem.line, problem.column)}>Line {problem.line + 1}</button>} {problem.message}</p>
 				{!is_saved && <button type="button" className="plain" onClick={() => problem.is_locked ? app.set({ dialog: "token" }) : file.save(true)}>{problem.is_locked ? "Give the token" : "Save it anyway"}</button>}{Actions()}
 			</> : asked === "rename" ? <form onSubmit={act(event => app.renameFile(path, new FormData(event.currentTarget).get("path").trim()))}>
 				<input name="path" className="is-code" aria-label="The new path" defaultValue={path} autoFocus spellCheck="false" autoComplete="off"/><button className="main">Rename</button><button type="button" className="plain" onClick={() => setAsked()}>Cancel</button>

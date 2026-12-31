@@ -1,5 +1,20 @@
 # Changes
 
+## 0.3.7
+
+**The app keeps its state.** After a change, *App* only takes what is new:
+
+- With `lilact-bundler --watch --hot` (Lilact 1.5.1), the components of the changed file are replaced, and what you have typed or opened in the app stays.
+- A style is replaced without loading the page, with every bundler.
+- A page without a bundler, with `<script type="text/jsx">`, does the same.
+
+**Others**
+
+- A click had no effect if the same text was changed somewhere else at this moment.
+- In Safari, an error came into the console while writing, as it can give the place of the caret from before a redraw.
+- In codes, a division after a bracket, like `(a + b) / 2`, was taken for the beginning of a pattern, and what followed had the color of a text.
+- The tests for Firefox and WebKit expected the words of Chrome for some errors.
+
 ## 0.3.6
 
 **All the files of a project can be changed in the page**, with `npx lilact-doc --edit --files`:

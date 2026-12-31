@@ -88,7 +88,7 @@ function tokenize(code, { keywords, comment, name: own_name, is_jsx, is_command 
 			else if (code[i] === "`") template();
 			else if (text = read(STRING)) add(text, "string");
 			else if (text = read(NUMBER)) add(text, "number");
-			else if (is_jsx && code[i] === "/" && !isAfterValue() && (text = read(REGEX))) add(text, "regex");
+			else if (is_jsx && code[i] === "/" && !isAfterValue() && !/[)\]]$/.test(last()?.text) && (text = read(REGEX))) add(text, "regex");
 			else if (is_jsx && /^<(?:[a-zA-Z][\w.:-]*(?:[\s/>]|$)|>)/.test(code.slice(i, i + 60)) && !isAfterValue() && !/^<\w+(?:,|\s+extends\b|>\s*\()/.test(code.slice(i, i + 60))) element();
 			else if (text = read(own_name ?? NAME)) {
 				const previous = last();

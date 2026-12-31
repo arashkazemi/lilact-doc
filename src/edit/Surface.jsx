@@ -132,7 +132,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		if (!is_pressed.current) place();
 		else addEventListener("pointerup", place, { once: true });
 	}, [active?.id, begin, end, selected, editor.version]);
-	const is_pressed = useRef(false);
+	const is_pressed = useRef(false), pressed = useRef(), clicked_at = useRef(-Infinity);
 	const in_field = useRef(false); // whether the person writes into a field of a formula, and not into its source
 
 	const wrap = (mark, after = mark, empty) => { editor.wrap(mark, after, empty); };
@@ -423,6 +423,13 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		first_cell.current = cell && chunk.kind === "table" ? [cell.parentElement.rowIndex, cell.cellIndex] : undefined;
 		open(id, /^(?:code|math)$/.test(chunk.kind) ? chunk.source.indexOf("\n") + 1 : -1);
 	}
+	// If the text is changed somewhere else while it is pressed, the browsers have no click for it
+	function clickAgain({ button, clientX, clientY, ctrlKey, metaKey, timeStamp }) {
+		if (is_fixed || button || !pressed.current || pressed.current.isConnected) return;
+		clicked_at.current = timeStamp;
+		const target = ref.current.getRootNode().elementFromPoint(clientX, clientY);
+		if (ref.current.contains(target)) Lilact.flushSync(() => click({ target, button, clientX, clientY, ctrlKey, metaKey, preventDefault() {} }));
+	}
 	// Blocks that are selected by dragging over them
 	function release() {
 		is_pressed.current = false;
@@ -499,8 +506,8 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		<button type="button" className="grip" aria-label="Move, or press for more" title="Drag to move, or press for more" onPointerDown={event => drag(event, id)}><Icon6/></button>
 	</div>;
 
-	return <div ref={ref} className={`surface${is_fixed ? "" : " can-edit"}${is_page ? " is-page" : ""}${drop ? " is-dragging" : ""}`} tabIndex={is_fixed ? undefined : -1} onClick={event => Lilact.flushSync(() => click(event))} onKeyDown={event => Lilact.flushSync(() => pressOutside(event))}
-		onPointerDown={event => { is_pressed.current = true; if (chosen.length && !event.target.closest(".menu")) setChosen([]); }} onPointerUp={release}
+	return <div ref={ref} className={`surface${is_fixed ? "" : " can-edit"}${is_page ? " is-page" : ""}${drop ? " is-dragging" : ""}`} tabIndex={is_fixed ? undefined : -1} onClick={event => { if (event.timeStamp - clicked_at.current > 200) Lilact.flushSync(() => click(event)); }} onKeyDown={event => Lilact.flushSync(() => pressOutside(event))}
+		onPointerDown={event => { is_pressed.current = true; pressed.current = event.target; if (chosen.length && !event.target.closest(".menu")) setChosen([]); }} onPointerUp={event => { release(); clickAgain(event); }}
 		onPointerOver={is_fixed ? undefined : event => { if (event.pointerType === "mouse") { const id = Number(blockAt(event.target)?.dataset.block); if (id && id !== hovered) setHovered(id); hoverLink(event); } }} onPointerLeave={event => { setHovered(); hoverLink(event); }}
 		onCopy={event => { if (chosen.length) { event.preventDefault(); event.clipboardData.setData("text/plain", chosenText()); } }}
 		onCut={event => { if (chosen.length) { event.preventDefault(); event.clipboardData.setData("text/plain", chosenText()); editor.remove(...chosen); setChosen([]); } }}

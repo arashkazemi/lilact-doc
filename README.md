@@ -173,14 +173,14 @@ The button with the brackets at the top now opens the files at the side: the cod
 If the `package.json` has a script `watch`, `build:watch`, `watch:build`, `bundle:watch` or `watch:bundle`, it is started too, and ends with lilact-doc. What it says is below the files, and it opens by itself if there is a problem.
 
 ```json
-{ "scripts": { "watch": "lilact-bundler --watch --entry src/App.jsx --name bundle --out public/dist" } }
+{ "scripts": { "watch": "lilact-bundler --watch --hot --entry src/main.jsx --name app --out public/dist" } }
 ```
 
 Another command can be in the [options](#options), like `"bundler": "npx vite build --watch"`, or behind `--bundler`. One that doesn't stay running is started again after every change that you make in the page. `"bundler": false` or `--no-bundler` is for none.
 
 #### Your app
 
-The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. It is loaded again after the bundler is ready, if something that it uses has changed.
+The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://lilact.dev/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
 
 It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 

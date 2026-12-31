@@ -11,7 +11,7 @@ import { isSecretFile } from "./secrets.js";
 import { isOwnHost, listen, typeOf } from "./serve.js";
 
 const PLACES = ["index.html", "public/index.html", "static/index.html", "www/index.html", "demo/index.html"];
-const FOLLOW = `<script>new EventSource("/lilact-doc-changes").onmessage = () => location.reload()</script>`;
+const FOLLOW = `<script>{\n${fs.readFileSync(new URL("follow.js", import.meta.url), "utf8")}}</script>`;
 
 /** The page of a project: the given one, which can also be an address, or one at a usual place. */
 export function findApp(root, wanted) {
@@ -30,7 +30,7 @@ export function findApp(root, wanted) {
  * @param {number} options.port - The next ones are tried too.
  * @param {number} options.from - The port of the editor. Only its pages can show this one in a frame.
  * @returns {Promise<{ port: number, start: string, check: () => void, close: () => void }>} `start` is the path that opens it the first time.
- * `check` loads the page again if something that it uses is another one now.
+ * `check` tells the page if something that it uses is another one now.
  */
 export async function serveApp(root, page, { port, from }) {
 	const file = path.resolve(root, page), folder = fs.realpathSync(path.dirname(file));
@@ -81,9 +81,10 @@ export async function serveApp(root, page, { port, from }) {
 		check() {
 			clearTimeout(timeout);
 			timeout = setTimeout(() => {
-				if (![...used].some(([x, state]) => stateOf(x) !== state)) return;
-				used.clear();
-				for (const x of clients) x.write("data: changed\n\n");
+				const changed = [...used.keys()].filter(x => stateOf(x) !== used.get(x));
+				for (const x of changed) used.set(x, stateOf(x));
+				const paths = changed.filter(x => !x.endsWith(".map")).map(x => `/${path.relative(folder, x).split(path.sep).map(encodeURIComponent).join("/")}`);
+				if (paths.length) for (const x of clients) x.write(`data: ${JSON.stringify(paths)}\n\n`);
 			}, 80);
 		},
 		close() { clearTimeout(timeout); for (const x of clients) x.end(); server.close(); },

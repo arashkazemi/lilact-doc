@@ -135,7 +135,7 @@ test("the page of the project itself", async () => {
 		const first = await fetch(address + app.start, { redirect: "manual" }), [cookie] = first.headers.get("set-cookie").split(";");
 		assert.equal(first.headers.get("location"), "/");
 		const ask = (x, headers) => fetch(address + x, { headers: { cookie, ...headers } }), page = await ask("/"), text = await page.text();
-		assert.match(text, /EventSource.*<\/head>/);
+		assert.match(text, /EventSource[^]*<\/head>/);
 		assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'self' http:\/\/localhost:4400 /);
 		assert.equal(page.headers.get("cross-origin-resource-policy"), "same-origin");
 		assert.equal((await ask("/any/route", { accept: "text/html" })).status, 200);
@@ -145,7 +145,7 @@ test("the page of the project itself", async () => {
 
 		// it is only loaded again if something that it uses is another one
 		const events = (await ask("/lilact-doc-changes")).body.getReader(), told = [];
-		(async () => { for (;;) { const { value, done } = await events.read(); if (done) return; told.push(...new TextDecoder().decode(value).match(/data: changed/g) ?? []); } })().catch(() => {});
+		(async () => { for (;;) { const { value, done } = await events.read(); if (done) return; told.push(...new TextDecoder().decode(value).match(/data: \["\/dist\/a\.js"\]/g) ?? []); } })().catch(() => {});
 		const wait = () => new Promise(resolve => setTimeout(resolve, 250));
 		put("public/other.js", "1");
 		app.check();

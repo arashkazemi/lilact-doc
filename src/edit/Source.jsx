@@ -26,7 +26,7 @@ export function rangeIn(element) {
 export function offsetOf(element, node, offset) {
 	const range = document.createRange();
 	range.setStart(element, 0);
-	range.setEnd(node, offset);
+	range.setEnd(node, Math.min(offset, (node.data ?? node.childNodes).length)); // Safari can still give the place from before a redraw
 	return range.toString().length;
 }
 
