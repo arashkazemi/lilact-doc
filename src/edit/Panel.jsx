@@ -26,6 +26,9 @@ export function Panel({ app }) {
 	</aside>;
 }
 
+// The member of something belongs to it
+const scopeOf = ({ name, path }) => name ? [`name:${name.split(".")[0]}`, `file:${name}`] : [`page:${path}`, `file:${path}`];
+
 function ToDo({ app, index: { problems = [], described, count }, can_write }) {
 	const [is_whole, setWhole] = useState(false);
 	const wrong = problems.filter(x => x.is_wrong), missing = problems.filter(x => x.is_missing && !x.is_minor);
@@ -36,9 +39,9 @@ function ToDo({ app, index: { problems = [], described, count }, can_write }) {
 		{count > 0 && <><p><strong>{described} of {count}</strong> are described</p><progress value={described} max={count} aria-label="Described"/></>}
 		{list.length > 0 && <ul>{shown.map((x, i) => <li key={i} className={x.is_wrong ? "is-wrong" : undefined}>
 			<a href={new URL(x.href, app.root).href}>{x.name ?? x.title}</a> <span>{x.is_wrong ? x.message : missing.filter(y => y.name === x.name).map(y => y.message).join(" ")}</span>
-			{can_write && <button type="button" className="plain" onClick={() => app.assistant.send(x.is_wrong ? `Correct this in ${x.name ?? x.path}: ${x.message}` : `Describe ${x.name}, with everything that is missing.`)}>{x.is_wrong ? "Correct" : "Write"}</button>}
+			{can_write && <button type="button" className="plain" onClick={() => app.assistant.send(x.is_wrong ? `Correct only this in ${x.name ?? x.path}: ${x.message}` : `Describe ${x.name}, with everything that is missing.`, { scope: scopeOf(x) })}>{x.is_wrong ? "Correct" : "Write"}</button>}
 		</li>)}</ul>}
 		{list.length > 5 && <button type="button" className="plain" onClick={() => setWhole(!is_whole)}>{is_whole ? "Show less" : `Show all ${list.length}`}</button>}
-		{can_write && names.length > 1 && <button type="button" className="plain" onClick={() => app.assistant.send("Describe everything that has no description yet, one after another. Begin with what a user of the package needs first.")}>Write all of them</button>}
+		{can_write && names.length > 1 && <button type="button" className="plain" onClick={() => app.assistant.send("Describe everything that has no description yet, one after another. Begin with what a user of the package needs first.", { scope: "everything" })}>Write all of them</button>}
 	</section>;
 }

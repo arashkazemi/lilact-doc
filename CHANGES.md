@@ -1,5 +1,39 @@
 # Changes
 
+## 0.3.6
+
+**All the files of a project can be changed in the page**, with `npx lilact-doc --edit --files`:
+
+- The code, the styles and the other texts open at the side of the page, with colors, line numbers, new files, renaming and removing. The page and its live examples take every change over without being loaded again.
+- A file with a mistake isn't saved, and its line is marked. You can save it anyway.
+- The templates of the pages are drawn while you write them, before anything is saved, and your own copy is made by itself. Mistakes are shown with their line, also in a template that never comes to an end.
+- *App* in the top bar shows the page of the project itself, and *Docs* its documentation again. It is loaded again after bundling. It is found by itself, or is given by the new option `app`, also as the address of another server.
+- The bundler of the project runs beside it, if there is a script like `watch`, or the new option `bundler`. The page shows what it says.
+- It is a switch of its own, as who can change code can run it. Files with secrets, what git ignores, `.git` and `node_modules` can't be opened, and nothing can be read without the token.
+
+**The token expires after two hours.** The page asks for a new one when you stop typing, and can print it in the command line. What is written in the meantime is saved then. `--token-time 8h` gives another time, and `never` none.
+
+**Links can be opened while you write.** Point at one, or put the caret in it, and a bar shows where it leads. <kbd>Ctrl</kbd> and a click, or <kbd>Alt Enter</kbd>, opens it at once: a page of the site in the same window, and others in a new tab. `DocEditor` has `onOpenLink` for this.
+
+**Others**
+
+- The menu *More* was behind the assistant.
+- An open text no longer takes the focus away from somebody who writes to the assistant.
+- An open text stays open if the file is changed somewhere else in the same block, and the caret stays at its place in it.
+- With the assistant open on a middle-sized screen, the list of the pages could not be reached.
+- After a conflict of two texts, the other text could be lost if the file was changed once more before you had decided.
+
+## 0.3.5
+
+**The assistant does what you ask, and not more.** This is checked by the page for every step, and doesn't depend on the model:
+
+- If you name something, it can only propose texts for this. For anything else it asks you: *Allow*, *Allow everything*, or *No*.
+- It can use its tools 30 times for one request, and `actions` in the options changes it. Before, it was 80 steps, with any number of actions in each of them.
+- It has clearer rules: to do only what is asked, to answer a question without proposing anything, to change as little as possible, and to read only what is needed. It also knows the name and the description of the project from the beginning.
+- Less is sent. Of the tests and other files, it only gets the places around a name and not the whole file. What it has read for a request isn't sent again with the next one. Files like `.env`, and what looks like a key or a password in the code, are left out.
+- Below each answer you see how much of your project was sent, and what.
+- `guardTools`, `mentionedIn`, `rulesFor` and `LIMITS` are new in `lilact-doc/assistant`.
+
 ## 0.3.4
 
 - **Formulas can be filled in without LaTeX.** A fraction, a root, a sum and the other parts have fields with their names, and a matrix is a small table with buttons for its rows, columns and brackets. What is empty is a box in the result, and every part of the result can be pressed to change it.

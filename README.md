@@ -72,6 +72,7 @@ The site is now open for writing. You write in the finished page, and only the p
 - **Tables** are edited in their cells. <kbd>Tab</kbd> goes to the next one, and makes a new row at the end. A part of a spreadsheet can be pasted.
 - **Pictures** can be dropped or pasted. They are kept in `docs/pictures`.
 - **What you paste** from a page or from a text editor becomes Markdown.
+- **A link** is followed with <kbd>Ctrl</kbd> and a click. If you point at it, or the caret is in it, a bar shows where it leads, with *Open*.
 - **`[[`** offers the names of your code, and makes a link of the one you choose.
 
 The button <kbd>⋯</kbd> has the rest: a new page, the name, the order and the file of the page, and removing it. *Done* shows the page as the readers see it.
@@ -115,6 +116,7 @@ Only the text inside `/** */` is changed. The code, the style of the comment and
 | <kbd>Ctrl Alt 1</kbd> to <kbd>6</kbd>, <kbd>0</kbd> | a heading, or a usual text |
 | <kbd>Alt ↑</kbd> <kbd>Alt ↓</kbd> | moves the paragraph. The handle beside it can also be dragged |
 | <kbd>Esc</kbd>, then <kbd>Shift ↑</kbd> <kbd>Shift ↓</kbd> | selects whole paragraphs, for copying, moving or removing them |
+| <kbd>Ctrl</kbd> and a click, <kbd>Alt Enter</kbd> | opens a link: a page of the site here, and others in a new tab |
 | <kbd>Ctrl Z</kbd>, <kbd>Ctrl Shift Z</kbd> | undo and redo |
 | <kbd>Ctrl S</kbd> | saves at once. Otherwise it happens by itself |
 
@@ -133,11 +135,60 @@ Everything that is saved needs a token, so another program or another user of yo
 ```
   http://localhost:4400/#token=5b0c…
 
-  Saving needs this token. The address above has it already.
+  Saving needs this token. It is accepted for 2 hours. The address above has it already.
   5b0c…
 ```
 
 If you open the site without it, the page asks for it. *Print a new one* in that window shows a new token in the command line, and then the older one isn't accepted anymore. Without the token you can still write, but it only stays in your browser until you give it. The token is kept in the browser, so other tabs have it too, and it is never in the pages or in what the server answers.
+
+After two hours the token expires, and the page asks for a new one as soon as you stop typing. Press *Print a new one*, and copy it from the command line, or open the address that is shown with it. What you write in the meantime isn't lost, and is saved then. If you have several tabs open, you only do it in one of them. Another time can be given, in minutes, hours or days, or `never`:
+
+```bash
+npx lilact-doc --edit --token-time 8h
+```
+
+### All the files of the project
+
+```bash
+npx lilact-doc --edit --files
+```
+
+The button with the brackets at the top now opens the files at the side: the code, the styles, `package.json`, and the templates of these pages. So you can change a component and its documentation in the same window.
+
+![A component at the side of its page](pictures/files.png)
+
+- **It is saved while you write**, and the page takes the change over without being loaded again: its texts, its types and its live examples.
+- **A mistake isn't saved.** Its line is marked, and the file stays as it was until you correct it, so the bundler and the page always have something that works. *Save it anyway* is there too.
+- **Files** can be made with the plus, and renamed or removed below the code. Write a part of a name and press <kbd>Enter</kbd> to open a file.
+- **The keys:** <kbd>Tab</kbd> and <kbd>Shift</kbd> <kbd>Tab</kbd> move lines, <kbd>Ctrl</kbd> <kbd>/</kbd> makes a comment, <kbd>Ctrl</kbd> <kbd>S</kbd> saves at once. <kbd>Escape</kbd> and then <kbd>Tab</kbd> leaves the code.
+
+**It is a switch of its own, because who can change the code can run something on your computer.** So whoever has the token can do that too. Without the token, these files can't even be read. What git ignores, `.git`, `node_modules`, and files like `.env` and private keys can't be opened at all, and nothing outside of the folder.
+
+#### The templates
+
+*Templates of these pages* has all the [templates](#templates) and `style.css`. The page is drawn with your change while you write, before anything is saved. The first change makes your own copy in `doc-theme`, so `--eject` isn't needed, and *Use the original* removes it again. If a template has a mistake, also one that only shows when it is drawn, or one that never comes to an end, you see its line, and the last good page stays.
+
+#### The bundler
+
+If the `package.json` has a script `watch`, `build:watch`, `watch:build`, `bundle:watch` or `watch:bundle`, it is started too, and ends with lilact-doc. What it says is below the files, and it opens by itself if there is a problem.
+
+```json
+{ "scripts": { "watch": "lilact-bundler --watch --entry src/App.jsx --name bundle --out public/dist" } }
+```
+
+Another command can be in the [options](#options), like `"bundler": "npx vite build --watch"`, or behind `--bundler`. One that doesn't stay running is started again after every change that you make in the page. `"bundler": false` or `--no-bundler` is for none.
+
+#### Your app
+
+The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. It is loaded again after the bundler is ready, if something that it uses has changed.
+
+It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
+
+```json
+{ "app": "http://localhost:5173" }
+```
+
+The app has a port of its own, so for the browser it is another site: its scripts can't see the token, and can't change your files. Only who has the token gets its address, and hidden files and secrets are never given.
 
 ### Only for writing
 
@@ -148,7 +199,7 @@ mkdir notes && cd notes
 npx lilact-doc --edit
 ```
 
-The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, only for its own pages, and only with the [token](#the-token). See also [what keeps it safe](#what-keeps-it-safe).
+The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, or [all the files](#all-the-files-of-the-project) if you want that, only in this folder, only for its own pages, and only with the [token](#the-token). See also [what keeps it safe](#what-keeps-it-safe).
 
 ## The assistant
 
@@ -162,6 +213,10 @@ Most of the small packages have good code and almost no documentation. An assist
 
 It looks at your pages, at the code and at where a name is used, mostly in the tests. It runs its examples before it proposes them, so an example that fails doesn't come to you. You can go to other pages and write while it works. The proposals wait in your browser, also after you close it.
 
+**It does what you ask, and not more.** If you name a component or a page, it can only propose texts for this one. If it wants to write about something else too, it asks you first: *Allow*, *Allow everything*, or *No*. If your request names nothing, like "Write a page about the themes", it is one page or one description. The buttons *Write* and *Write all of them* tell it by themselves what they are about.
+
+It can use its tools 30 times for one request, like reading something or trying an example. Then it stops, and you decide whether it should *Go on*. The option `actions` changes this number.
+
 **It only works while the page is open.** The page itself talks to the provider, and your server knows nothing about it. If you press *Stop*, or close the tab, it ends.
 
 A small model often makes things up, so choose a good one, and read what you accept. Below the text you see what it has cost so far, if the provider tells it.
@@ -172,12 +227,13 @@ A small model often makes things up, so choose a good one, and read what you acc
 {
   "assistant": {
     "model": "the/model",
-    "instructions": "Write in British English. Call the users \"readers\". Don't give examples for the hooks."
+    "instructions": "Write in British English. Call the users \"readers\". Don't give examples for the hooks.",
+    "actions": 20
   }
 }
 ```
 
-Both can be left out. The `model` is only written into the form, and you can change it there. `"assistant": false` turns all of it off, and then nothing of it is loaded.
+All of them can be left out. The `instructions` come after its own rules, that you find in `src/assistant/run.js` of the package. The `model` is only written into the form, and you can change it there. `"assistant": false` turns all of it off, and then nothing of it is loaded.
 
 ### Other providers
 
@@ -226,9 +282,10 @@ Start it with `KEY=… node proxy.mjs`, and use the address `http://localhost:44
 
 ### What keeps it safe
 
-- **What is sent.** What the assistant reads goes to the provider: the texts, the comments and the code of what you ask about, and the lines where a name is used. What git ignores is left out when it looks where a name is used. If your code is private, choose a provider that you trust with it, or a model on your computer.
+- **What is sent.** What the assistant reads goes to the provider: the texts, the comments and the code of what you ask about, and the lines where a name is used. It is told to read only what a request needs, and it can't read more than 150,000 letters for one. Of the files that aren't a part of the documentation, like the tests, it only gets the places around a name that it looked for. Below each answer you see how much was sent, and what. The next request doesn't send it again.
+- **What is never sent:** what git ignores, files like `.env` and private keys, and what looks like a key or a password in the code. This can't find everything, so don't keep any in your code. If your code is private, choose a provider that you trust with it, or a model on your computer.
 - **The key** is only in your browser, and is only sent to the address that you gave. It is forgotten when you close the tab, unless you choose *Remember it in this browser*. An address without `https` is only possible on your own computer.
-- **It can only propose.** It can't save, remove or rename anything, or change the code. Only texts and comments are changed, and only after you accept them.
+- **It can only propose**, and only for [what you asked](#the-assistant). The page checks this for every step, so it doesn't depend on the model. It can't save, remove or rename anything, or change the code. Only texts and comments are changed, and only after you accept them.
 - **Files can have a text that misleads a model.** So it can't propose anything that runs or loads something from elsewhere, like scripts, or pictures from other addresses. When it tries an example, the example is closed off: it can't see the page, your files or the key, and it can't send anything away.
 - **The live examples** run in closed frames while the site can be edited, whoever has written them. With `--edit`, a script in a Markdown file doesn't run either.
 
@@ -447,7 +504,7 @@ Each part of the page is a JSX file. Copy the one that you want to change:
 npx lilact-doc --eject Header
 ```
 
-It is now in `doc-theme/Header.jsx`, and is used instead of the original one. These can be changed:
+It is now in `doc-theme/Header.jsx`, and is used instead of the original one. With [`--edit --files`](#the-templates) you can also change them in the page, and see the result while you write. These can be changed:
 
 | Template | What it draws |
 |---|---|
@@ -524,9 +581,11 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `live` | ● | The live examples | `true` |
 | `pwa` | ● | Reading without a connection | `true` |
 | `editor` | ● | [Editing the published site](#an-editor-in-the-published-site). `--edit` doesn't need it | `false` |
-| `assistant` | ● | [The assistant](#the-assistant): `false`, or its `model`, `instructions` and `published` | only with `--edit` |
+| `bundler` | ● | The command that [`--files`](#the-bundler) starts, or `false` | a script like `watch` |
+| `app` | ● | [The page of the project](#your-app) that `--files` can show, or `false` | like `public/index.html` |
+| `assistant` | ● | [The assistant](#the-assistant): `false`, or its `model`, `instructions`, `actions` and `published` | only with `--edit` |
 
-The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, and `--help`.
+The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, [`--token-time <time>`](#the-token) and [`--files`](#all-the-files-of-the-project) for `--edit`, and `--help`.
 
 ### Coming from typedoc
 
@@ -596,6 +655,7 @@ It lives in a shadow tree, so your styles and its own ones don't disturb each ot
 | `path` | the path of the text in its project. The links and the pictures begin from it |
 | `doc` | from `readDoc`. Then `[[` offers the names of the code, and they are links |
 | `onAddFile(file)` | keeps a picture, and returns its path. Without it, there are no pictures |
+| `onOpenLink(address)` | follows a link, which is opened with <kbd>Ctrl</kbd> and a click or with its bar. Without it, a new tab is opened |
 | `assetOf(path)` | the address where a picture can be loaded from |
 | `theme(name)` | the source of a template or a `style.css` of your own |
 | `colors` | `"light"` or `"dark"`. Without it, the ones of the system |
@@ -615,24 +675,28 @@ pages[0].headings; // [{ id: "install", text: "Install", level: 2 }]
 
 `checkDoc(doc)` gives what isn't described and what is wrong, with its place, as `{ problems, described, count }`.
 
-`npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange, onToken)` of `lilact-doc/node`. It gives the `address` and the `token`, and `onToken` shows a new one if the page asks for it.
+`npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange, onToken, { token_time })` of `lilact-doc/node`. It gives the `address` and the `token`, and `onToken` shows a new one if the page asks for it. `token_time` is in milliseconds. With `openFiles(folder, { is_whole: true })` it is [all the files](#all-the-files-of-the-project).
 
 ### The assistant in your own program
 
 Its tools work with everything that can read a file and show a proposal:
 
 ```js
-import { applyProposal, createTools, RULES, runAssistant } from "lilact-doc/assistant";
+import { applyProposal, createTools, guardTools, rulesFor, runAssistant } from "lilact-doc/assistant";
 
 const host = {
 	readDoc: () => readDoc({ resolver: path => files[path], entries: ["src/index.tsx"] }),
 	read: async path => files[path],
 	propose: proposal => { proposals.push(proposal); },
 };
+const request = "Describe Button.";
+const { tools } = guardTools(createTools(host), { readDoc: host.readDoc, request, askMore: async ({ title }) => confirm(`Also ${title}?`) });
+
 await runAssistant({
 	connection: { address: "https://openrouter.ai/api/v1", model: "the/model", key },
-	messages: [{ role: "system", content: RULES }, { role: "user", content: "Describe what is missing." }],
-	tools: createTools(host),
+	messages: [{ role: "system", content: rulesFor(await host.readDoc()) }, { role: "user", content: request }],
+	tools,
+	actions: 30,
 	signal, // stops it
 	onEvent: event => console.log(event),
 });
@@ -641,6 +705,19 @@ for (const [path, text] of await applyProposal(proposals[0], host)) files[path] 
 ```
 
 A proposal has a `title` and `edits`, with the text `before` and `after`. With `host.find(name)` the model sees where a name is used, and with `host.tryExample(code)` its examples are tried. That one should run them where they can't do any harm.
+
+## Development
+
+```bash
+git clone https://github.com/arashkazemi/lilact-doc && cd lilact-doc
+npm install
+npm run try                            # builds it, and shows a small project for writing
+npm run build && node bin/lilact-doc.js ../my-package --edit   # the same with any other folder
+npm test                               # the parser, the tools and the files
+npx playwright install && npm run test:browser   # everything in the browsers
+```
+
+`npm run try` works on a copy of `test/project`, so you can change everything in it. `npm run try -- --files` opens all of its files.
 
 ## License
 

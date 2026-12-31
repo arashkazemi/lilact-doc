@@ -31,7 +31,17 @@ export function Editable({ of: item, children }) {
 
 const unescapeAttribute = text => text.replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
-const draw = element => Lilact.foreign.drawAsText(element);
+function draw(element) {
+	try { return Lilact.foreign.drawAsText(element); }
+	catch (error) { throw templateError(error); }
+}
+
+// Tells the name of the template, also when it fails while it is drawn
+function templateError(error) {
+	if (error?.is_known) return error;
+	const { fileName, lineNumber, message } = error?.fileName ? error : Lilact.traceError(error), file = String(fileName ?? "").match(/\/@lilact-doc\/\d+\/(.*)$/)?.[1].split("lilact-doc/theme/").at(-1), line = file && Number.isInteger(lineNumber) ? lineNumber : undefined;
+	return Object.assign(new Error(`${file || "A template"}${line !== undefined ? `, line ${line + 1}` : ""}: ${message}`), { cause: error, is_known: true, template: file, line, reason: message });
+}
 
 let theme_count = 0;
 
@@ -53,8 +63,7 @@ function loadTheme(theme, base) {
 	};
 	try { return Object.fromEntries(["Page", "Markdown", "Module", "Index"].map(x => [x, Lilact.require(`${folder}${x}.jsx`).default])); }
 	catch (error) {
-		const file = String(error.fileName ?? "").slice(folder.length);
-		throw Object.assign(new Error(`${file || "A template"}${error.lineNumber !== undefined ? `, line ${error.lineNumber + 1}` : ""}: ${error.message}`), { cause: error });
+		throw templateError(error);
 	}
 	finally { Lilact.resolver = outer; }
 }
@@ -146,7 +155,7 @@ export function drawSite(doc, { theme = () => {}, base }, options = {}) {
 			const index = places.findIndex(x => x.href === href);
 			body = drawIn(site, h(templates.Page, { headings: page.headings, previous: places[index - 1], next: index >= 0 ? places[index + 1] : undefined, editLink: options.editLinks !== false && editPath && doc.repository && options.editLinks ? `${doc.repository.url}/edit/${doc.repository.branch ?? "main"}/${editPath}` : undefined }, h(Raw, { html: inner })));
 		}
-		catch (error) { throw Object.assign(new Error(`${href} can't be drawn: ${error.message}`), { cause: error }); }
+		catch (error) { const { template, line, reason } = error; throw Object.assign(new Error(`${href} can't be drawn: ${error.message}`), { cause: error, template, line, reason }); }
 
 		has_math ||= Boolean(page.has_math);
 		is_live ||= Boolean(page.is_live);

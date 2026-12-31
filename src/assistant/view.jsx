@@ -5,8 +5,9 @@
 import Lilact from "lilact";
 import { Icon } from "../edit/icons.jsx";
 import { createTools } from "../edit/tools.js";
+import { guardTools, LIMITS } from "./guard.js";
 import { beginLogin, cleanAddress, connection, finishLogin, listModels, OPENROUTER } from "./provider.js";
-import { RULES, runAssistant } from "./run.js";
+import { forgetResults, rulesFor, runAssistant } from "./run.js";
 
 const { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } = Lilact;
 
@@ -18,11 +19,12 @@ const STEPS = {
 class Assistant {
 	#listeners = new Set;
 	version = 0;
-	log = []; // { who: "person" | "model" | "step" | "problem", text }
+	log = []; // { who: "person" | "model" | "step" | "problem" | "question" | "sent", text }
 	is_running = false;
 	cost = 0;
 	tokens = 0;
 	#messages = [];
+	#last = { targets: [] }; // the request before: its text, its scope, and what was proposed
 	#stop;
 
 	constructor(app) { this.app = app; this.connection = connection.get(); }
@@ -33,22 +35,46 @@ class Assistant {
 	disconnect() { this.stop(); connection.forget(); this.connection = undefined; this.tell(); this.app.tell(); }
 
 	stop() { this.#stop?.abort(new Error("It was stopped.")); }
-	clear() { this.stop(); this.#messages = []; this.log = []; this.tell(); }
+	clear() { this.stop(); this.#messages = []; this.#last = { targets: [] }; this.log = []; this.tell(); }
 
-	async send(text, { is_silent = false } = {}) {
+	/** How often it can use a tool for one request. */
+	get actions() { return Math.min(200, Math.max(1, Math.trunc(this.app.options.assistant?.actions) || LIMITS.actions)); }
+
+	// It wants to propose something that wasn't asked for
+	#askMore = ({ title }) => new Promise((resolve, reject) => {
+		const step = this.log.at(-1)?.is_busy ? this.log.pop() : undefined; // it isn't made yet
+		const { signal } = this.#stop, question = { who: "question", text: `It also wants to write about ${title}. You didn't ask for this.` };
+		const end = () => { signal.removeEventListener("abort", stop); delete question.answer; this.tell(); };
+		const stop = () => { end(); reject(signal.reason); };
+		question.answer = (value, text) => { question.text += ` ${text}`; if (value && step) this.log.push(step); end(); resolve(value); };
+		signal.addEventListener("abort", stop);
+		this.log.push(question);
+		this.tell();
+	});
+
+	/** `scope` is what the request is about, if a button tells it. See `guardTools`. */
+	async send(text, { scope, is_more = false } = {}) {
 		if (!this.connection || this.is_running) return;
 		const { app } = this, page = app.pageNow();
-		if (!this.#messages.length) this.#messages.push({ role: "system", content: `${RULES}${app.options.assistant?.instructions ? `\n\nThe rules of this project\n${app.options.assistant.instructions}` : ""}` });
-		this.#messages.push({ role: "user", content: `${text}${page ? `\n\n(The person is looking at ${page}.)` : ""}` });
-		if (!is_silent) this.log.push({ who: "person", text });
+		if (!is_more) { forgetResults(this.#messages); this.log.push({ who: "person", text }); }
+		const { request, scope: wanted } = is_more ? this.#last : { request: text, scope };
+		const sent = { who: "sent", list: [], letters: 0 };
 		this.can_go_on = false;
 		this.is_running = true;
 		this.#stop = new AbortController;
 		this.tell();
-		let own;
+		let own, targets;
 		try {
+			const system = { role: "system", content: rulesFor(await app.host.readDoc(), app.options.assistant?.instructions) };
+			if (this.#messages.length) this.#messages[0] = system; else this.#messages.push(system);
+			this.#messages.push({ role: "user", content: `${text}${page && !is_more ? `\n\n(The person is looking at ${page}.)` : ""}` });
+			const guarded = guardTools(createTools(app.host), {
+				readDoc: app.host.readDoc, request, scope: wanted, earlier: this.#last.targets, askMore: this.#askMore,
+				onSent: ({ name, args, letters }) => { sent.letters += letters; const what = STEPS[name]?.(args) ?? name; if (!sent.list.includes(what)) sent.list.push(what); },
+			});
+			({ targets } = guarded);
 			const result = await runAssistant({
-				connection: this.connection, messages: this.#messages, tools: createTools(app.host), signal: this.#stop.signal,
+				connection: this.connection, messages: this.#messages, tools: guarded.tools, signal: this.#stop.signal, actions: this.actions,
 				onEvent: ({ text, message, call, name, args, result, usage }) => {
 					if (text !== undefined) { if (!own) this.log.push(own = { who: "model" }); own.text = text; }
 					if (message) own = undefined;
@@ -59,9 +85,12 @@ class Assistant {
 				},
 			});
 			this.can_go_on = result === "long";
+			if (this.can_go_on) this.log.push({ who: "step", text: `It has used its ${this.actions} actions for this request.` });
 		}
 		catch (error) { this.log.push(this.#stop.signal.aborted ? { who: "step", text: "Stopped" } : { who: "problem", text: error.message }); this.can_go_on = this.#messages.length > 2; }
 		for (const x of this.log) x.is_busy = false;
+		if (sent.list.length) this.log.push(sent);
+		this.#last = { request, scope: wanted, targets: [...is_more || !targets?.size ? this.#last.targets : [], ...targets ?? []] };
 		this.is_running = false;
 		this.tell();
 	}
@@ -89,12 +118,25 @@ export function AssistantView({ app, assistant }) {
 	return <>
 		{!log.length && <section className="assistant-hint"><p>It reads your pages and your code, runs its examples, and proposes texts. You decide about each of them.</p></section>}
 		<Log log={log}/>
-		{can_go_on && !is_running && <button type="button" className="plain" onClick={() => assistant.send("Go on.", { is_silent: true })}>Go on</button>}
+		{can_go_on && !is_running && <button type="button" className="plain" onClick={() => assistant.send("Go on.", { is_more: true })}>Go on</button>}
 		<span ref={end}/>
 	</>;
 }
 
-const Log = ({ log }) => log.length > 0 && <div className="log" role="log" aria-label="The conversation">{log.map((x, i) => <p key={i} className={`is-${x.who}${x.is_busy ? " is-busy" : ""}${x.is_wrong ? " is-wrong" : ""}`} dir="auto">{x.text}{x.is_wrong && x.who === "step" && ": this didn't work"}</p>)}</div>;
+const sizeOf = letters => letters < 1000 ? `${letters} letters` : `${(letters / 1000).toFixed(1)} thousand letters`;
+
+const Entry = ({ who, text, is_busy, is_wrong, answer, list, letters }) => who === "sent"
+	? <details className="is-sent"><summary>{sizeOf(letters)} of your project were sent</summary><ul>{list.map(x => <li key={x}>{x}</li>)}</ul></details>
+	: <>
+		<p className={`is-${who}${is_busy ? " is-busy" : ""}${is_wrong ? " is-wrong" : ""}`} dir="auto">{text}{who === "step" && is_wrong && ": this didn't work"}</p>
+		{answer && <div className="answers" role="group" aria-label={text}>
+			<button type="button" onClick={() => answer(true, "You allowed it.")}>Allow</button>
+			<button type="button" onClick={() => answer("everything", "You allowed everything for this request.")}>Allow everything</button>
+			<button type="button" className="main" onClick={() => answer(false, "You didn't allow it.")}>No</button>
+		</div>}
+	</>;
+
+const Log = ({ log }) => log.length > 0 && <div className="log" role="log" aria-label="The conversation">{log.map((x, i) => <Entry key={i} {...x}/>)}</div>;
 
 function Connect({ assistant, wanted = "" }) {
 	const [models, setModels] = useState([]), [problem, setProblem] = useState(), [is_kept, setKept] = useState(false), [is_own, setOwn] = useState(false);

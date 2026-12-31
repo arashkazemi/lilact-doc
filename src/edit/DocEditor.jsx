@@ -90,7 +90,7 @@ export function DocEditor(props) {
 		const shadow = host.current.shadowRoot;
 		const css = `${styleOf()}\n${theme?.("style.css") ?? ""}`;
 		if (shadow.firstChild.textContent !== css) shadow.firstChild.textContent = css;
-		root.current.render(<div className="text"><Surface key={path} editor={editor} draw={draw} drawMath={drawWithKaTeX} is_fixed={readOnly} onAddFile={props.onAddFile} onSave={() => save(true)} onLeave={() => save(false)}
+		root.current.render(<div className="text"><Surface key={path} editor={editor} draw={draw} drawMath={drawWithKaTeX} is_fixed={readOnly} onAddFile={props.onAddFile} onOpenLink={props.onOpenLink} onSave={() => save(true)} onLeave={() => save(false)}
 			names={own_doc.names} onHeadings={props.onHeadings} placeholder={props.placeholder} autoFocus={props.autoFocus}/></div>);
 	});
 

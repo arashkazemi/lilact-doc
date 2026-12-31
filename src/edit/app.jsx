@@ -10,8 +10,9 @@ import { textOf } from "../comments.js";
 import { docOf, readDoc } from "../doc.js";
 import { drawMath } from "../math.js";
 import { createIndex, drawSite } from "../site.js";
-import { addComment, addModuleComment, changeComment, joinChanges, placeOfComment, versionOf } from "../write.js";
+import { addComment, addModuleComment, changeComment, joinChanges, joinOwn, placeOfComment, versionOf } from "../write.js";
 import { slugOf } from "../markdown.js";
+import { CodeFile, CodePanel } from "./Code.jsx";
 import { drawerOf } from "./DocEditor.jsx";
 import { makeDraw } from "./drawing.js";
 import { Editor } from "./Editor.js";
@@ -67,7 +68,11 @@ class App {
 			if (known.length && !(await Promise.all(known.slice(0, 5).map(x => files.read(x)))).some(x => x !== undefined)) throw new Error(`${files.folder.name} isn't the folder of this project, as ${known[0]} isn't in it.`);
 		};
 		this.files.subscribe(event => {
-			if (event.joined) this.region?.take(event.joined, event.text, event.is_chosen);
+			const path = event.joined ?? event.written;
+			if (path) Lilact.flushSync(() => { // the next key needs it
+				this.region?.take(path, event.text, { is_own: Boolean(event.written), can_undo: event.is_chosen });
+				if (this.code?.path === path) this.code.take(event.text, Boolean(event.written));
+			});
 			this.tell();
 			if (kind !== "server") return;
 			if (this.files.state === "away") this.retry();
@@ -89,13 +94,17 @@ class App {
 		if (kind === "server") {
 			const listen = () => {
 				const events = new EventSource(new URL("lilact-doc-changes", this.root));
-				events.onmessage = async () => { this.region?.save.now(); await this.region?.saving; this.refresh(); for (const x of new Set([html.dataset.path, this.region?.place.path])) if (x) this.files.look(x); };
+				events.onmessage = async () => { this.region?.save.now(); await this.region?.saving; this.refresh(); for (const x of new Set([html.dataset.path, this.region?.place.path, this.code?.saved !== undefined && this.code.path])) if (x) this.files.look(x); if (this.has_files) globalThis.lilactDocLive?.refresh(); };
+				events.addEventListener("bundler", ({ data }) => this.set({ bundler: JSON.parse(data) }));
+				events.addEventListener("problem", ({ data }) => this.set({ build_problem: JSON.parse(data) ?? undefined }));
 				events.onopen = () => { if (this.files.drafts.size) this.files.send().then(() => this.saved()); };
 				events.onerror = () => { if (events.readyState === EventSource.CLOSED) setTimeout(listen, 2000); };
 			};
 			listen();
 		}
+		if (this.has_files) addEventListener("beforeunload", event => { if (this.code && !this.code.is_saved) this.code.save(); if (this.unsaved.size || this.code && !this.code.is_saved) event.preventDefault(); });
 		if (this.files.place?.key) await this.unlock(this.files.place.key).catch(() => {}); // it can be from an older run
+		if (kind === "server") this.#watchToken();
 		addEventListener("online", () => this.files.send());
 		addEventListener("focus", () => { if (this.files.place?.kind === "folder" && this.region) this.files.look(this.region.place.path); });
 		addEventListener("pagehide", () => this.region?.save.now());
@@ -169,6 +178,29 @@ class App {
 	}
 	async forget() { await this.files.forget(); await globalThis.caches?.delete(`lilact-doc-edits:${this.root}`); this.cache = await globalThis.caches?.open(`lilact-doc-edits:${this.root}`).catch(() => undefined); this.markDrafts(); }
 
+	// Draws a site in the worker. What doesn't come to an end is stopped.
+	/* One drawing after the other. One that waits takes the newer texts, if they are for the same thing. */
+	#jobs = [];
+	#work(pack, name = "") {
+		return new Promise(resolve => {
+			const waiting = this.#jobs.find((x, i) => i > 0 && x.name === name);
+			if (waiting) { waiting.pack = pack; waiting.listeners.push(resolve); return; }
+			this.#jobs.push({ name, pack, listeners: [resolve] });
+			if (this.#jobs.length === 1) this.#send();
+		});
+	}
+	#send() {
+		const [job] = this.#jobs;
+		if (!job) return;
+		const finish = data => { clearTimeout(timeout); this.#jobs.shift(); for (const x of job.listeners) x(data); this.#send(); };
+		const fail = error => { this.worker.terminate(); this.worker = undefined; finish({ error }); };
+		const timeout = setTimeout(fail, 12000, "It doesn't come to an end.");
+		this.worker ??= new Worker(new URL("assets/editor-worker.js", this.root), { type: "module" });
+		this.worker.onmessage = ({ data }) => finish(data);
+		this.worker.onerror = () => fail("The pages can't be drawn in this browser now.");
+		this.worker.postMessage({ pack: job.pack });
+	}
+
 	async draw() {
 		const pack = await this.pack(), files = { ...pack.files }, { project } = pack;
 		let { pages, readme } = project;
@@ -179,15 +211,9 @@ class App {
 			pages = pages.filter(x => x !== path);
 			if (content !== undefined) pages.push(path);
 		}
-		this.worker ??= new Worker(new URL("assets/editor-worker.js", this.root), { type: "module" });
-		const id = this.drawn_id = (this.drawn_id ?? 0) + 1;
-		const { result, error } = await new Promise(resolve => {
-			const listen = ({ data }) => { if (data.id === id) { this.worker.removeEventListener("message", listen); resolve(data); } };
-			this.worker.addEventListener("message", listen);
-			this.worker.postMessage({ id, pack: { ...pack, files, project: { ...project, pages } } });
-		});
+		const id = this.drawn_id = (this.drawn_id ?? 0) + 1, { result, error } = await this.#work({ ...pack, files, project: { ...project, pages } });
+		if (id !== this.drawn_id) return; // there is a newer one
 		if (error) { this.set({ problem: error }); return; }
-		if (id !== this.drawn_id) return;
 		const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json" };
 		// If it is the server that is away, what is written in these pages is for it too
 		const own = x => this.kind === "server" ? x.replace("data-edit=\"site\"", () => `data-edit="server" data-token="${this.files.place.token}" data-project="${html.dataset.project ?? ""}"`) : x;
@@ -242,6 +268,7 @@ class App {
 	async visit(address, { is_back = false } = {}) {
 		const url = new URL(address, location.href), href = this.#addressOf(url);
 		if (!url.href.startsWith(this.root)) return void location.assign(url);
+		this.setApp(false);
 		const toPlace = () => { const x = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1))); if (x) x.scrollIntoView(); else if (!is_back) scrollTo(0, 0); };
 		if (href === this.href && !this.preview) { if (!is_back && url.hash !== location.hash) history.pushState(null, "", url); return toPlace(); }
 
@@ -272,8 +299,166 @@ class App {
 	/** What the person is looking at, for the assistant. */
 	pageNow() { return html.dataset.path ?? this.index.modules.find(x => x.href === this.href)?.path; }
 
+	/* The files of the project */
+	get has_files() { return this.kind === "server" && "files" in html.dataset; }
+	code_version = 0;
+	unsaved = new Map; // the files that have mistakes, and aren't open
+
+	get has_app() { return this.kind === "server" && "app" in html.dataset; }
+	/** The address of the page of the project itself. It is at another port, so its scripts can't reach the editor. */
+	async appAddress() {
+		const { address, port, start } = await this.files.place.app();
+		return address ?? `${location.protocol}//${location.hostname}:${port}${start}`;
+	}
+	/** Shows the page of the project instead of its documentation, or the documentation again. What is done in it stays. */
+	async setApp(is_shown) {
+		if (is_shown === Boolean(this.is_app)) return;
+		if (is_shown && !$(".app-view")) {
+			let src;
+			try { src = await this.appAddress(); }
+			catch (error) { return this.set(error.is_locked ? { dialog: "token", afterDialog: () => this.files.place.key && this.setApp(true) } : { problem: error.message }); }
+			const frame = Object.assign(document.createElement("iframe"), { className: "app-view", title: `${this.index.name || "The project"} itself`, allowFullscreen: true });
+			frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation"); // everything but leaving this page
+			frame.src = src;
+			document.body.append(frame);
+		}
+		if (is_shown) this.closeText();
+		html.classList.toggle("has-app", is_shown);
+		this.set({ is_app: is_shown });
+	}
+	async openApp() {
+		const tab = open("", "_blank"); // it is only allowed at once
+		try { const address = await this.appAddress(); tab.opener = null; tab.location.replace(address); }
+		catch (error) { tab?.close(); this.set(error.is_locked ? { dialog: "token" } : { problem: error.message }); }
+	}
+
+	setCode(is_open) {
+		if (is_open && this.has_panel) this.setPanel(false);
+		if (!is_open) { this.#leaveCode(); this.#endPreview(true); }
+		html.classList.toggle("has-code", is_open);
+		try { sessionStorage.setItem("lilact-doc-code", is_open ? "1" : ""); } catch { /* it isn't allowed */ }
+		this.set({ has_code: is_open });
+	}
+	#leaveCode() {
+		const { code } = this;
+		this.code = undefined;
+		if (!code) return;
+		this.last_code = code.path;
+		if (!code.is_saved) { this.unsaved.set(code.path, code); code.save().then(() => { if (code.is_saved) { this.unsaved.delete(code.path); this.tell(); } }); }
+	}
+	async listFiles() {
+		const list = await this.files.place.list();
+		this.templates = list.templates;
+		return list;
+	}
+	/** Opens a file at the side, or the list of them. */
+	async openCode(path, line) {
+		if (!this.has_code) this.setCode(true);
+		if (this.code?.path === path && path) { this.code_line = line; return this.tell(); }
+		this.#leaveCode();
+		if (!path) { this.code_version++; return this.tell(); }
+		try {
+			if (!this.templates) await this.listFiles();
+			let file = this.unsaved.get(path);
+			this.unsaved.delete(path);
+			if (!file) {
+				const saved = await this.files.read(path), { folder, files } = this.templates ?? {}, name = folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : undefined;
+				const template = name && /\.jsx$|^style\.css$/.test(name) ? name : undefined;
+				if (saved === undefined && !template) throw new Error(`${path} isn't there.`);
+				file = new CodeFile(this, path, saved, { template, original: template && (files[name] ?? (name === "style.css" ? "" : undefined)) });
+			}
+			this.code = file;
+			this.code_line = line;
+			this.tell();
+			if (file.template) this.previewTemplate(file.template, file.text);
+			else this.#endPreview();
+		}
+		catch (error) { this.set(error.is_locked ? { dialog: "token", afterDialog: () => this.files.place.key && this.openCode(path, line) } : { problem: error.message }); }
+	}
+	/** The first mistake of a code. Without the server nothing can tell. */
+	async checkCode(path, text) { try { return (await this.files.place.check(path, text))[0]; } catch (error) { if (error.is_locked) return { message: "The token is needed for that.", is_locked: true }; /* otherwise it is away */ } }
+
+	async makeFile(path) {
+		if (await this.files.read(path) !== undefined) return this.openCode(path);
+		await this.files.write(path, "");
+		if (this.files.refused.has(path)) { const message = this.files.refused.get(path); await this.files.drop(path); throw new Error(message); }
+		await this.saved();
+		return this.openCode(path);
+	}
+	async removeFile(path) {
+		const { code } = this, { template } = code;
+		await this.files.remove(path);
+		if (this.files.refused.has(path)) { const message = this.files.refused.get(path); await this.files.drop(path); throw new Error(message); }
+		this.code = undefined;
+		if (template) this.has_new_theme = true;
+		await this.saved();
+		if (template && code.original !== undefined) return this.openCode(path);
+		this.#endPreview();
+		this.code_version++;
+		this.tell();
+	}
+	async renameFile(path, to) {
+		if (!to || to === path) return;
+		await this.code.save();
+		if (!this.code.is_saved) throw new Error("It has a mistake, so it isn't saved. Correct it first.");
+		await this.files.place.rename(path, to, this.code.saved);
+		this.code = undefined;
+		await this.saved();
+		return this.openCode(to);
+	}
+
+	/* A template is drawn in a frame, as the readers will see it. The last good one stays until the next one is ready. */
+	async previewTemplate(name, text) {
+		if (this.is_older) { this.packed = undefined; this.is_older = false; }
+		let pack;
+		try { pack = await this.pack(); } catch { return; }
+		const { result, error, reason, template, line } = await this.#work({ ...pack, theme: { ...pack.theme, [name]: text } }, name);
+		if (error) return { message: template && template !== name ? `${template}${line !== undefined ? `, line ${line + 1}` : ""}: ${reason}` : reason ?? error, line: template === name ? line : undefined };
+		if (this.code?.template !== name || this.code.text !== text) return;
+		this.preview_files = result.files;
+		this.showPreview(this.preview_href ?? this.href);
+	}
+	showPreview(href) {
+		const text = this.preview_files?.get(href);
+		if (text === undefined) return;
+		this.preview_href = href;
+		const root = new URL("../".repeat(href.split("/").length - 1) || "./", new URL(href, this.root)).href, css = this.preview_files.get("assets/style.css");
+		let page = text.replace(/ data-edit="[^"]*"/, " data-edit=\"preview\"").replace(/<head>/, () => `<head><base href="${new URL(href, this.root).href}">`).replace(/<link rel="manifest"[^>]*>/, "").replace(/<script>[^]*?<\/script>/g, "").replace(/ data-root="[^"]*"/, () => ` data-root="${root}"`);
+		if (css !== undefined) page = page.replace(/<link rel="stylesheet" href="[^"]*assets\/style\.css"[^>]*>/, () => `<style>${css.replace(/url\((["']?)(?!["']?(?:data:|https?:|\/|#))/g, `url($1${root}assets/`).replace(/<\/style/gi, "<\\/style")}</style>`);
+		const older = $$(".preview"), next = Object.assign(document.createElement("iframe"), { className: "preview is-coming", title: "The page with this template", srcdoc: page });
+		const { scrollX = 0, scrollY = older.length ? 0 : globalThis.scrollY } = older.at(-1)?.contentWindow ?? {};
+		next.addEventListener("load", () => {
+			if (!next.isConnected) return;
+			const { contentWindow: view, contentDocument: inner } = next;
+			inner.documentElement.dataset.theme = html.dataset.theme ?? "";
+			view.scrollTo(scrollX, scrollY);
+			inner.addEventListener("click", event => {
+				const link = event.target.closest?.("a[href]");
+				if (!link || event.defaultPrevented) return;
+				const url = new URL(link.href);
+				if (link.getAttribute("href").startsWith("#")) { event.preventDefault(); return void inner.getElementById(decodeURIComponent(url.hash.slice(1)))?.scrollIntoView(); }
+				event.preventDefault();
+				if (link.href.startsWith(this.root) && this.preview_files.has(this.#addressOf(url))) { $$(".preview").forEach(x => x.contentWindow.scrollTo(0, 0)); this.showPreview(this.#addressOf(url)); }
+			});
+			for (const x of $$(".preview")) if (x !== next) x.remove();
+			next.classList.remove("is-coming");
+		}, { once: true });
+		for (const x of $$(".preview.is-coming")) x.remove();
+		document.body.append(next);
+	}
+	#endPreview(is_closed = false) {
+		for (const x of $$(".preview")) x.remove();
+		const href = this.preview_href;
+		this.preview_href = this.preview_files = undefined;
+		if (!is_closed || !this.has_new_theme) return;
+		this.has_new_theme = false; // the bars of the page have scripts of their own, so the page is loaded again
+		this.region?.save.now();
+		Promise.resolve(this.region?.saving).then(() => { if (href && href !== this.href) location.assign(new URL(href, this.root)); else location.reload(); });
+	}
+
 	/* The panel and the assistant */
 	setPanel(is_open) {
+		if (is_open && this.has_code) this.setCode(false);
 		html.classList.toggle("has-panel", is_open);
 		try { sessionStorage.setItem("lilact-doc-panel", is_open ? "1" : ""); } catch { /* it isn't allowed */ }
 		this.set({ has_panel: is_open });
@@ -378,7 +563,7 @@ class App {
 				const files = await applyProposal(proposal, this.host);
 				this.proposals.delete(proposal.id);
 				await this.#keepProposal(proposal.id);
-				for (const [x, text] of files) { await this.files.write(x, text); this.region?.take(x, text, true); }
+				for (const [x, text] of files) { this.region?.take(x, text, { is_own: true, can_undo: true }); await this.files.write(x, text); }
 				if (proposal.is_new) made = path;
 			}
 			catch (error) { if (!error.is_old) { this.set({ problem: error.message }); return; } await this.#renew(proposal); }
@@ -422,6 +607,10 @@ class App {
 		this.placeProposals();
 	}
 
+	/** Follows a link of a text that is being written: to a page of this site, or into another tab. */
+	openLink(href) {
+		if (href.startsWith(this.root) && !/\/assets\//.test(href)) this.visit(href); else open(href, "_blank", "noopener");
+	}
 	click(event) {
 		const link = event.target.closest?.("a[href]");
 		if (link && !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !link.target && !link.hasAttribute("download") && link.href.startsWith(this.root) && !/\/assets\//.test(link.href)) {
@@ -438,8 +627,27 @@ class App {
 	/** Takes the token of the server. What waits here is sent then. */
 	async unlock(key) {
 		await this.files.place.unlock(key.trim());
+		if (this.code && !this.code.is_saved) this.code.save();
 		if (this.files.drafts.size) await this.files.send().then(() => this.saved());
 		this.tell();
+	}
+
+	// A token only lives for some time. A new one is asked for as soon as nobody is typing.
+	#watchToken() {
+		const { place } = this.files;
+		let typed_at = 0, is_asked = true;
+		addEventListener("keydown", () => { typed_at = Date.now(); }, true);
+		addEventListener("storage", ({ key, newValue }) => { // it was given in another tab
+			if (key !== place.name || !newValue || newValue === place.key) return;
+			this.unlock(newValue).then(() => { if (this.dialog === "token") $(".edit-dialog").close(); }).catch(() => {});
+		});
+		setInterval(() => {
+			if (place.key) is_asked = false;
+			if (Date.now() > place.ends_at) { place.lock(true); this.tell(); }
+			if (place.key || is_asked || !place.is_expired || this.dialog || document.hidden || Date.now() - typed_at < 1500) return;
+			is_asked = true;
+			this.set({ dialog: "token" });
+		}, 500);
 	}
 
 	async openRegion(element, event) {
@@ -474,6 +682,14 @@ class App {
 
 	/** Closes the text that is open, and saves it. The next one waits for this, as it can be in the same file. */
 	leave() { return this.leaving = Promise.resolve(this.leaving).catch(() => {}).then(() => this.#leave()); }
+	/** Saves the text that is open, at once. A page stays open, but no block of it. */
+	closeText() {
+		const { region } = this;
+		if (!region) return;
+		if (!region.is_page) return void this.leave();
+		region.editor.close();
+		region.save.now();
+	}
 	async #leave() {
 		const { region } = this;
 		if (!region) return;
@@ -589,15 +805,15 @@ class Region {
 		if (this.app.region === this) await this.app.saved();
 	}
 
-	/** The file was changed somewhere else, or in another way here, that can be undone. */
-	take(path, text = "", is_own = false) {
+	/** The file was changed somewhere else, or at another place of this page. */
+	take(path, text = "", { is_own = false, can_undo = false } = {}) {
 		if (path !== this.place.path || text === this.code) return;
 		const { begin, end } = this.place;
 		if (begin === undefined) { // what is typed since the last saving should stay
-			const base = this.code, mine = this.editor.text, joined = joinChanges(base, mine, text);
-			if (joined === undefined) return void this.app.files.oppose(path, mine, base, text);
+			const base = this.code, mine = this.editor.text, joined = (is_own ? joinOwn : joinChanges)(base, mine, text);
+			if (joined === undefined) return void this.app.files.oppose(path, mine, base, text, is_own);
 			this.code = text;
-			if (is_own) this.editor.replace(joined); else this.editor.replace(joined, base, text);
+			if (can_undo) this.editor.replace(joined); else this.editor.replace(joined, base, text);
 			if (joined !== text) this.save();
 			return;
 		}
@@ -638,7 +854,7 @@ function RegionView({ region, app, event }) {
 
 	const params = (place.params ?? []).filter(x => !new RegExp(`@(?:param|prop|property|arg)\\s+(?:\\{[^}]*\\}\\s*)?\\[?${x}\\b`).test(editor.source));
 	return <Surface editor={editor} draw={stable} drawMath={drawMath} shift={shift} is_page={is_page} names={app.doc.names} params={params} onAddFile={x => app.addPicture(x)}
-		placeholder={is_page ? "Write here, or press / for more" : `Describe ${place.name ?? "this"}`} onSave={() => region.save.now()} onLeave={() => { if (!is_page) app.leave(); else region.save.now(); }} onDrawn={showLive}
+		placeholder={is_page ? "Write here, or press / for more" : `Describe ${place.name ?? "this"}`} onSave={() => region.save.now()} onLeave={() => { if (!is_page) app.leave(); else region.save.now(); }} onDrawn={showLive} onOpenLink={x => app.openLink(x)}
 		onAsk={app.options.assistant ? text => { app.asked = `About this in ${place.name ?? place.path}:\n> ${text.replace(/\n/g, "\n> ")}\n\n`; app.setPanel(true); } : undefined}/>;
 }
 
@@ -671,12 +887,18 @@ function Tools() {
 			...globalThis.showDirectoryPicker && files.place?.kind !== "folder" ? [{ id: "folder", title: files.older_folder ? `Go on in the folder ${files.older_folder.name}` : "Write into a folder", icon: "tag", is_first: true, run: openFolder }] : [],
 			...files.shown.size ? [{ id: "download", title: "Download what is changed", icon: "down", run: () => app.download() }, { id: "discard", title: "Undo all the changes", icon: "undo", run: () => app.set({ dialog: "discard" }) }] : [],
 		] : [],
+		...app.has_app ? [
+			...matchMedia("(max-width: 700px)").matches ? [{ id: "app", title: app.is_app ? "Back to the documentation" : "Show the app", icon: "code", is_first: true, run: () => app.setApp(!app.is_app) }] : [],
+			{ id: "tab", title: "Open the app in a tab", icon: "outside", is_first: !matchMedia("(max-width: 700px)").matches, run: () => app.openApp() },
+		] : [],
 	];
 	const [chosen, setChosen] = useState(0);
 	const say = own_state === "saved" && !is_editing ? "" : state;
 	return <>
 		<button type="button" className={`edit-state${has_problem ? " is-problem" : ""}`} data-keep-open hidden={!say} onClick={() => app.set({ dialog: own_state === "conflict" ? "conflict" : own_state === "locked" ? "token" : "state" })} aria-live="polite">{say}</button>
 		<button type="button" className="edit-toggle" data-keep-open aria-pressed={is_editing} onClick={() => app.setEditing(!is_editing)}><Icon name={is_editing ? "done" : "pen"}/>{is_editing ? "Done" : "Edit"}</button>
+		{app.has_app && <button type="button" className="edit-toggle app-toggle" data-keep-open title={app.is_app ? "Show the documentation" : "Show the page of the project itself"} onClick={() => app.setApp(!app.is_app)}>{app.is_app ? "Docs" : "App"}</button>}
+		{app.has_files && <button type="button" className={`round files-button${app.build_problem || app.bundler?.state === "wrong" ? " is-wrong" : ""}`} data-keep-open aria-label="Files" title="The files of the project" aria-pressed={Boolean(app.has_code)} onClick={() => app.setCode(!app.has_code)}><Icon name="code"/></button>}
 		{app.options.assistant && <button type="button" className="round assistant-button" data-keep-open aria-label="Assistant" title="Assistant" aria-pressed={Boolean(app.has_panel)} onClick={() => app.setPanel(!app.has_panel)}><Icon name="assistant"/>{app.proposals.size > 0 && <small>{app.proposals.size}</small>}</button>}
 		<button type="button" className="round" data-keep-open aria-label="More" aria-haspopup="true" onClick={event => { const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect(); setChosen(0); setMenu({ left: right - 270, top, bottom }); }}><Dots/></button>
 		{menu && <Menu items={items} chosen={chosen} onChoose={setChosen} onPick={x => { setMenu(); x.run(); }} onClose={() => setMenu()} at={menu} is_focused label="More"/>}
@@ -695,10 +917,11 @@ function Dialogs() {
 	const [message, setMessage] = useState(), close = () => { const { afterDialog } = app; setMessage(); app.set({ dialog: null, afterDialog: undefined }); afterDialog?.(); };
 	useEffect(() => { if (dialog) ref.current?.showModal(); }, [dialog]);
 	const act = action => async event => { event.preventDefault(); setMessage(); try { if (await action(Object.fromEntries(new FormData(event.currentTarget.form ?? event.currentTarget)), event) !== false) close(); } catch (error) { setMessage(error.message); } };
-	const { has_panel } = app;
+	const { has_panel, has_code } = app;
 	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State, token: Token }[dialog];
 	return <>
 		{has_panel && <Panel app={app}/>}
+		{has_code && <CodePanel app={app}/>}
 		{View && <dialog ref={ref} className="edit-dialog" data-keep-open onClose={close} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
 			<View key={dialog} act={act} close={() => ref.current.close()}/>
 			{message && <p className="problem" role="alert">{message}</p>}
@@ -758,8 +981,8 @@ const RemovePage = ({ act, close }) => <form onSubmit={act(() => app.removePage(
 function Token({ act, close }) {
 	const [is_new, setIsNew] = useState(false);
 	return <form onSubmit={act(({ token }) => app.unlock(token))}>
-		<h2>The token for saving</h2>
-		<p>The command line shows it, where <code>lilact-doc --edit</code> is running. Every start has a new one.{!app.files.place.key && " Without it, what you write only stays in this browser."}</p>
+		<h2>{app.files.place.is_expired ? "The token has expired" : "The token for saving"}</h2>
+		<p>{app.files.place.is_expired && !is_new ? <>Print a new one. It comes into the command line, where <code>lilact-doc --edit</code> is running.</> : <>The command line shows it, where <code>lilact-doc --edit</code> is running. Every start has a new one.</>}{!app.files.place.key && " Without it, what you write only stays in this browser."}</p>
 		<label>Token<input name="token" className="is-code" required autoFocus autoComplete="off" spellCheck="false"/></label>
 		{is_new && <p role="status">A new one is in the command line now. The older one isn't accepted anymore.</p>}
 		<Buttons name="Use it" close={close}><button type="button" onClick={act(async () => { await app.files.place.renew(); setIsNew(true); return false; })}>Print a new one</button></Buttons>
@@ -828,6 +1051,7 @@ export async function startEditing({ kind, token, is_asked }) {
 	try { mode = sessionStorage.getItem("lilact-doc-mode"); has_panel = sessionStorage.getItem("lilact-doc-panel") || new URL(location.href).searchParams.has("code") && sessionStorage.getItem("lilact-doc-assistant-login"); } catch { /* it isn't allowed */ }
 	if (is_asked || mode === "edit" || kind === "server" && mode !== "read") app.setEditing(true);
 	if (has_panel) app.setPanel(true);
+	try { if (app.has_files && sessionStorage.getItem("lilact-doc-code")) app.setCode(true); } catch { /* as above */ }
 	app.placeProposals();
 	if (is_asked && kind === "site" && !app.files.place && globalThis.navigator.serviceWorker === undefined) app.set({ problem: "This page isn't from a safe address (https), so what you write can't be shown in the other pages." });
 }

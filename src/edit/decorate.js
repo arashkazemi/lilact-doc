@@ -19,6 +19,12 @@ const INLINE = [ // the kind, and what is a mark in it
 	["deleted", /(~~)(?=\S)([^]*?\S)~~/y],
 ];
 
+const LINKS = INLINE.filter(([kind]) => /^(?:name|link|address)$/.test(kind)).map(([, x]) => new RegExp(x.source, "g"));
+/** The link that a place of a source is in. */
+export function linkAt(source, at) {
+	for (const x of LINKS) for (const { index, 0: text } of source.matchAll(x)) if (at > index && at < index + text.length) return { text, begin: index, end: index + text.length };
+}
+
 /** @returns {Array<{ text: string, kinds: string[] }>} A text that isn't shown when the block is finished has the kind "mark". */
 export function inlineParts(text, kinds = [], formulas = true) {
 	const parts = [];

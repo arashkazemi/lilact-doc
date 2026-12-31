@@ -26,7 +26,7 @@ export function parseJSON(text) {
 const readJSON = file => { try { return parseJSON(fs.readFileSync(file, "utf8")); } catch (error) { if (isFile(file)) throw new Error(`${path.basename(file)} can't be read: ${error.message}`); } };
 
 const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, pwa: true, live: true, editor: false };
-const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries $schema".split(" ");
+const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries bundler app $schema".split(" ");
 const CONFIGS = ["lilact-doc.json", "typedoc.json", "typedoc.jsonc", ".config/typedoc.json"];
 
 /** The options of a folder: the ones that are given, then the ones of its files, then what is found. */
@@ -165,6 +165,9 @@ function findRepository({ repository: given, gitRevision }, pkg, root) {
 	address = address.replace(/^git\+/, "").replace(/^(?:github|gitlab|bitbucket):/, x => `https://${x.slice(0, -1)}.${x === "bitbucket:" ? "org" : "com"}/`).replace(/^[\w-]+\/[\w.-]+$/, "https://github.com/$&").replace(/^(?:ssh:\/\/)?git@([^:/]+)[:/]/, "https://$1/").replace(/^git:\/\//, "https://").replace(/\/\/[^/@]*@/, "//").replace(/\.git$/, "").replace(/\/$/, "");
 	return /^https?:/.test(address) ? { url: address, folder: directory ?? inner, branch: gitRevision } : undefined;
 }
+
+/** The folder of the original templates. */
+export const THEME = path.join(own, "theme");
 
 const themeFile = name => { const file = path.join(own, "theme", name); return isFile(file) ? fs.readFileSync(file, "utf8") : undefined; };
 

@@ -3,7 +3,7 @@
 	`npx lilact-doc --edit`, or a folder of this computer. If there is none, or it can't be reached, it waits here.
 */
 
-import { joinChanges, versionOf } from "../write.js";
+import { joinChanges, joinOwn, versionOf } from "../write.js";
 
 /** @returns {Promise<IDBDatabase>} */
 const database = () => new Promise((resolve, reject) => {
@@ -31,14 +31,21 @@ export class ServerFiles {
 
 	/** Takes the token that the command line shows. */
 	async unlock(key) {
-		try { await this.#ask("unlock", { key }); } catch (error) { if (error.is_refused) throw error; } // if the server is away, it is seen when something is saved
+		try { const { time } = await this.#ask("unlock", { key }); this.ends_at = time === undefined ? undefined : Date.now() + time; } catch (error) { if (error.is_refused) throw error; } // if the server is away, it is seen when something is saved
+		this.is_expired = false;
 		if (key === this.key) return;
 		this.key = key;
 		try { localStorage.setItem(this.name, key); } catch { /* as above */ }
 	}
 
 	/** Lets the command line show a new one. */
-	async renew() { await this.#ask("renew", {}); this.key = undefined; }
+	async renew() { await this.#ask("renew", {}); this.lock(); }
+
+	/** Forgets the token, as it isn't accepted anymore. */
+	lock(is_expired = false) {
+		try { if (localStorage.getItem(this.name) === this.key) localStorage.removeItem(this.name); } catch { /* as above */ }
+		Object.assign(this, { key: undefined, ends_at: undefined, is_expired });
+	}
 
 	async #ask(action, { key = this.key, ...options }, is_again) {
 		const response = await fetch(new URL("lilact-doc-api", this.root), { method: "POST", headers: { "x-lilact-doc": this.token, ...key && { "x-lilact-doc-token": encodeURIComponent(key) }, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...options }) });
@@ -49,7 +56,7 @@ export class ServerFiles {
 			if (token && token !== this.token) { this.token = token; return this.#ask(action, { key, ...options }, true); }
 		}
 		if (response.status === 409 && "text" in result) return { theirs: result.text ?? undefined };
-		if (result.is_locked) this.key = undefined;
+		if (result.is_locked && key && key === this.key) this.lock(result.is_expired);
 		if (!response.ok) throw Object.assign(new Error(result.error), { is_refused: true, is_locked: result.is_locked });
 		return result;
 	}
@@ -57,6 +64,12 @@ export class ServerFiles {
 	write(path, text, base) { return this.#ask("write", { path, text, version: base === undefined ? null : versionOf(base) }); }
 	remove(path, base) { return this.#ask("remove", { path, version: versionOf(base) }); }
 	async find(name) { return (await this.#ask("find", { name })).found; }
+	/** The files that can be opened, and the original templates. */
+	list() { return this.#ask("list", {}); }
+	/** Where the page of the project itself is: `{ address }`, or `{ port, start }`. */
+	app() { return this.#ask("app", {}); }
+	async check(path, text) { return (await this.#ask("check", { path, text })).problems; }
+	rename(path, to, base) { return this.#ask("rename", { path, to, version: versionOf(base) }); }
 	async add(path, blob) { return (await this.#ask("add", { path, content: await toBase64(blob) })).path; }
 }
 const toBase64 = blob => new Promise((resolve, reject) => { const reader = new FileReader; reader.onload = () => resolve(reader.result.split(",")[1]); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob); });
@@ -221,6 +234,7 @@ export class Files {
 	/** Takes a new text for a file. If it was written on an older text than the one that is here now, `from`, the two are joined. */
 	async write(path, text, from) {
 		if (typeof text !== "string") throw new Error(`There is no text for ${path}.`);
+		this.#tell({ written: path, text });
 		await this.#change(path, { text }, from);
 	}
 
@@ -232,11 +246,10 @@ export class Files {
 		const draft = this.drafts.get(path), base = draft ? draft.base : this.#known.get(path);
 		const now = draft ? draft.text : base;
 		let is_joined = false;
-		if (from !== undefined && now !== undefined && now !== from && !this.conflicts.has(path)) {
-			const text = joinChanges(from, change.text, now);
-			if (text === undefined) return this.oppose(path, change.text, from, now);
-			is_joined = text !== change.text;
-			change = { text };
+		if (from !== undefined && now !== undefined && now !== from) {
+			const text = (draft ? joinOwn : joinChanges)(from, change.text, now);
+			if (text !== undefined) { is_joined = text !== change.text; change = { text }; }
+			else if (!this.conflicts.has(path)) return this.oppose(path, change.text, from, now, Boolean(draft));
 		}
 		// What is taken back has to be sent too, if the file can have the change already
 		const is_as_before = change.text === base && !change.is_removed && !this.conflicts.has(path) && !draft?.sent;
@@ -315,19 +328,20 @@ export class Files {
 		return this.#send();
 	}
 
-	/** What is written here and what is in the file can't be joined. */
-	async oppose(path, text, base, theirs) {
+	/** What is written here and what is in the file can't be joined. With `is_own` the other text is also from here, and not in the file. */
+	async oppose(path, text, base, theirs, is_own = false) {
+		if (is_own) base = this.drafts.has(path) ? this.drafts.get(path).base : this.#known.get(path);
 		await this.#keep(path, { text, base });
-		this.conflicts.set(path, { theirs });
+		this.conflicts.set(path, { theirs, is_own });
 		this.#set("conflict");
 		this.#tell({ conflict: path });
 	}
 
 	/** Decides a conflict: with the text that should stay. */
 	async settle(path, text) {
-		const { theirs } = this.conflicts.get(path);
+		const { theirs, is_own } = this.conflicts.get(path), base = is_own ? this.drafts.get(path)?.base : theirs;
 		this.conflicts.delete(path);
-		await this.#keep(path, text === theirs ? undefined : { text, base: theirs });
+		await this.#keep(path, text === base ? undefined : { text, base });
 		this.#tell({ joined: path, text, is_chosen: true });
 		await this.send();
 	}
@@ -348,6 +362,7 @@ export class Files {
 		let now, before;
 		try { await this.#inTurn(async () => { before = this.#known.get(path); now = await this.place.read(path); if (!this.drafts.has(path)) this.#known.set(path, now); }); } catch { return; }
 		if (now === before) { if (this.drafts.size) this.send(); return; }
+		if (this.conflicts.get(path)?.is_own) return; // the other text is only here
 		if (this.drafts.has(path)) { this.conflicts.delete(path); return this.send(); }
 		this.#tell({ joined: path, text: now });
 	}

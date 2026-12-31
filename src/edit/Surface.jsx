@@ -5,14 +5,14 @@
 import Lilact from "lilact";
 import { uniqueSlug } from "../doc.js";
 import { plainText, parseInline } from "../markdown.js";
-import { decorate, htmlOf, sourceOffset } from "./decorate.js";
+import { decorate, htmlOf, linkAt, sourceOffset } from "./decorate.js";
 import { kindOf } from "./Editor.js";
 import { FormulaTools } from "./Formula.jsx";
 import { Tool } from "./icons.jsx";
 import { findItems, KINDS_OF_BLOCKS, TAGS, TEMPLATES } from "./insert.js";
 import { Menu, pressInMenu } from "./Menu.jsx";
 import { toMarkdown } from "./paste.js";
-import { offsetAt, offsetOf, rangeIn, rectAt, selectionOf, Source } from "./Source.jsx";
+import { offsetAt, offsetOf, pointAt, rangeIn, rectAt, selectionOf, Source } from "./Source.jsx";
 import { Table } from "./Table.jsx";
 import { addRow, closeItself, findSigns, fromLatex, insertTemplate, isLatex, nextPlace, tableAt } from "./tex.js";
 
@@ -21,6 +21,8 @@ const { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExte
 const LABELS = { paragraph: "Text", heading: "Heading", list: "List", quote: "Quote", note: "Note", code: "Code", math: "Formula", table: "Table", html: "HTML", rule: "Line", definition: "Definition", tags: "Tags" };
 const is_mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
 const keysOf = text => is_mac ? text.replace("Ctrl+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥") : text;
+
+const nameOfLink = href => { const url = new URL(href); try { return decodeURI(url.origin === location.origin ? url.pathname.slice(1) + url.hash || "/" : href.replace(/^(?:https?:\/\/|mailto:|tel:)/, "").replace(/\/$/, "")); } catch { return href; } };
 
 // The parts of a line that are formulas, or a name that is being written
 const formulaAt = (text, at) => { for (const x of text.matchAll(/(?<![\\$])\$(?![\s$])((?:\\.|[^\\$\n])*?)\$(?!\d)/g)) if (at > x.index && at < x.index + x[0].length) return { begin: x.index + 1, text: x[1] }; };
@@ -47,7 +49,7 @@ const Finished = memo(function Finished({ html, onDrawn }) {
  * @param {Map} [props.names] - What `[[` can lead to.
  * @param {(headings: Array) => void} [props.onHeadings]
  */
-export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, onSave, onLeave, onDrawn, onHeadings, names, placeholder = "Write here, or press / for more", shift = 0, autoFocus = false, is_page = true, params = [], onAsk }) {
+export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, onSave, onLeave, onDrawn, onOpenLink, onHeadings, names, placeholder = "Write here, or press / for more", shift = 0, autoFocus = false, is_page = true, params = [], onAsk }) {
 	useSyncExternalStore(editor.subscribe, () => editor.version, () => editor.version);
 	const { active, chunks, parsed, options } = editor;
 	const ref = useRef(null), latest = useRef({}), file_input = useRef(null);
@@ -139,6 +141,41 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		if (/^https?:\S+$/.test(text)) editor.input(`${value.slice(0, a)}[](${text})${value.slice(b)}`, a + 1);
 		else editor.input(`${value.slice(0, a)}[${text}]()${value.slice(b)}`, text ? b + 3 : a + 1);
 	}
+
+	/* The links. A click is for writing, so they are opened with Ctrl, or with the bar that shows where they lead. */
+	const [shown_link, setShownLink] = useState(), leaving = useRef();
+	const showLink = (href, rect, is_hovered) => { const { left, top } = ref.current.getBoundingClientRect(); setShownLink({ href, is_hovered, left: Math.max(0, rect.left - left), top: rect.bottom - top }); };
+	const hoverLink = event => {
+		const a = !is_fixed && event.pointerType === "mouse" && event.target.closest(".finished a[href]:not(.anchor)");
+		clearTimeout(leaving.current);
+		if (event.target.closest(".link-bar")) return;
+		if (a && URL.canParse(a.href)) { const rect = [...a.getClientRects()].find(x => event.clientY <= x.bottom + 2) ?? a.getBoundingClientRect(); leaving.current = setTimeout(() => showLink(a.href, rect, true), 250); }
+		else leaving.current = setTimeout(setShownLink, 350, x => x?.is_hovered ? undefined : x);
+	};
+	useEffect(() => {
+		if (is_fixed) return;
+		const signal = new AbortController, show = event => ref.current?.toggleAttribute("data-command", event.ctrlKey || event.metaKey || false); // the pointer tells what a click does
+		for (const x of ["keydown", "keyup", "blur"]) addEventListener(x, show, { signal: signal.signal });
+		return () => { signal.abort(); clearTimeout(leaving.current); };
+	}, [is_fixed]);
+	function openLink(href) {
+		setShownLink();
+		if (!/^(?:https?|mailto|tel):/.test(href)) return;
+		if (onOpenLink) onOpenLink(href); else window.open(href, "_blank", "noopener");
+	}
+	// In the text that is open, only its source is there. So the link is drawn alone.
+	function hrefAt(at) {
+		const link = has_marks && !is_table && linkAt(active.value, at);
+		if (!link) return;
+		const box = document.createElement("template");
+		try { box.innerHTML = draw({ source: link.text, kind: "paragraph" }, { notes: [] }); } catch { return; }
+		const a = document.importNode(box.content, true).querySelector("a[href]:not(.anchor)");
+		return a && URL.canParse(a.href) ? { href: a.href, ...link } : undefined; // it can be half written
+	}
+	useLayoutEffect(() => {
+		const link = active && begin === end && !menu && source() && hrefAt(begin);
+		if (link) showLink(link.href, rectAt(source(), link.begin, link.end)); else if (shown_link) setShownLink();
+	}, [active?.id, active?.value, begin, end, menu]);
 
 	/* The menus */
 	const items = !menu ? [] : menu.type === "block" ? [
@@ -261,6 +298,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		}
 		if (has_command && altKey && /^Digit[0-6]$/.test(event.code) && has_marks) return stop(() => editor.turnInto(event.code === "Digit0" ? "paragraph" : `heading ${event.code[5]}`));
 		if (key === "Escape") return stop(() => { const { id } = active; editor.close(); setBubble(); if (is_page && editor.chunk(id)) { setChosen([id]); ref.current.focus({ preventScroll: true }); } onLeave?.(); });
+		if (altKey && key === "Enter" && shown_link) return stop(() => openLink(shown_link.href));
 		if (altKey && (key === "ArrowUp" || key === "ArrowDown")) return stop(() => editor.shift(active.id, key === "ArrowUp" ? -1 : 1));
 		if (key === "Tab" && !altKey && element && formula) { // to the next empty place, and then out of the formula
 			const at = active.selection[0] - formula.begin, next = nextPlace(formula.text, at, shiftKey ? -1 : 1);
@@ -349,11 +387,12 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 	/* The mouse and the fingers */
 	const blockAt = node => (node?.nodeType === 1 ? node : node?.parentElement)?.closest("[data-block]");
 	function click(event) {
-		const { target } = event;
+		const { target } = event, is_command = event.ctrlKey || event.metaKey;
+		if (is_command && !is_fixed && target.closest(".source-text")) { const at = offsetAt(source(), event.clientX, event.clientY), link = at !== undefined && hrefAt(at); if (link) openLink(link.href); return; }
 		if (is_fixed || event.button || target.closest(".source-text, .menu, .handle, .strip, .formula-tools, .bar, .table-editor, button, iframe, input:not([type=checkbox]), summary")) return;
 		const a = target.closest("a[href]");
-		if (a && (event.ctrlKey || event.metaKey)) return; // it goes there
 		if (a) event.preventDefault();
+		if (a && is_command) return openLink(a.href);
 
 		const block = blockAt(target);
 		if (!block) { if (target === ref.current || target.closest(".after")) after(); return; }
@@ -378,6 +417,8 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 			const at = place(range.startContainer, range.startOffset);
 			return open(id, at, range.collapsed ? at : place(range.endContainer, range.endOffset));
 		}
+		const point = a && !/^(?:table|html)$/.test(chunk.kind) && pointAt(finished, event.clientX, event.clientY); // a link takes no caret
+		if (point) return open(id, place(...point));
 		const cell = target.closest("td, th");
 		first_cell.current = cell && chunk.kind === "table" ? [cell.parentElement.rowIndex, cell.cellIndex] : undefined;
 		open(id, /^(?:code|math)$/.test(chunk.kind) ? chunk.source.indexOf("\n") + 1 : -1);
@@ -460,7 +501,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 
 	return <div ref={ref} className={`surface${is_fixed ? "" : " can-edit"}${is_page ? " is-page" : ""}${drop ? " is-dragging" : ""}`} tabIndex={is_fixed ? undefined : -1} onClick={event => Lilact.flushSync(() => click(event))} onKeyDown={event => Lilact.flushSync(() => pressOutside(event))}
 		onPointerDown={event => { is_pressed.current = true; if (chosen.length && !event.target.closest(".menu")) setChosen([]); }} onPointerUp={release}
-		onPointerOver={is_fixed ? undefined : event => { if (event.pointerType === "mouse") { const id = Number(blockAt(event.target)?.dataset.block); if (id && id !== hovered) setHovered(id); } }} onPointerLeave={() => setHovered()}
+		onPointerOver={is_fixed ? undefined : event => { if (event.pointerType === "mouse") { const id = Number(blockAt(event.target)?.dataset.block); if (id && id !== hovered) setHovered(id); hoverLink(event); } }} onPointerLeave={event => { setHovered(); hoverLink(event); }}
 		onCopy={event => { if (chosen.length) { event.preventDefault(); event.clipboardData.setData("text/plain", chosenText()); } }}
 		onCut={event => { if (chosen.length) { event.preventDefault(); event.clipboardData.setData("text/plain", chosenText()); editor.remove(...chosen); setChosen([]); } }}
 		onPaste={event => { if (chosen.length) { event.preventDefault(); const text = event.clipboardData.getData("text/plain").trim(); editor.insertAfter(chosen.at(-1), text); setChosen([]); } }}
@@ -480,6 +521,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		})}
 		{!is_fixed && <div className={`after${drop?.before === null ? " is-target" : ""}`} data-empty={blocks.length ? undefined : placeholder}/>}
 		{bubble && has_marks && begin !== end && !menu && <div className="bar bubble" role="toolbar" aria-label="Selection" style={bubble}>{Marks({})}</div>}
+		{shown_link && !menu && <div className="bar link-bar" role="toolbar" aria-label="Link" style={{ left: shown_link.left, top: shown_link.top }}><span>{nameOfLink(shown_link.href)}</span><Tool icon="outside" label="Open the link" keys={keysOf(shown_link.is_hovered ? "Ctrl+click" : "Alt+Enter")} onClick={() => openLink(shown_link.href)}>Open</Tool></div>}
 		{is_menu_shown && <Menu key={menu.type} {...menu_state} at={menu.at} is_focused={menu.is_focused} label="Insert"/>}
 		{active && <div className="bar phone-bar" role="toolbar" aria-label="Edit">
 			<Tool icon="plus" label="Add below" onClick={() => openMenu({ type: "insert", after: active.id, is_focused: false }, active.id)}/>

@@ -8,6 +8,7 @@ import { changeParts, textOf } from "../comments.js";
 import { headingsOf, textOfBlocks } from "../doc.js";
 import { parseInline } from "../markdown.js";
 import { search, searchItems } from "../search.js";
+import { isSecretFile, withoutSecrets } from "../secrets.js";
 import { addComment, addModuleComment, changeComment } from "../write.js";
 
 class Refused extends Error {}
@@ -52,6 +53,17 @@ function entryIn(doc, name) {
 	}
 }
 const moduleIn = (doc, name) => doc.modules.find(x => x.path === name || x.name === name);
+const cleanPath = name => String(name ?? "").replace(/^\.?\//, "");
+const pageIn = (doc, name) => { const plain = cleanPath(name); return [...doc.pages, ...doc.modules.map(x => x.guide).filter(Boolean)].find(x => x.path === plain || x.href === plain); };
+
+const isPath = path => typeof path === "string" && /^(?:[\w@()+ -][\w@()+. -]*\/)*[\w@()+ -][\w@()+. -]*\.(?:md|markdown)$/i.test(path) && !/(?:^|\/)node_modules\//.test(path);
+
+/** What a call of a proposing tool is about, as `{ id, title }`. The members of something belong to it. */
+export function targetOf(doc, { name, path }) {
+	if (path !== undefined) { const page = pageIn(doc, path); return !page && !isPath(path) ? undefined : { id: `page:${page?.path ?? cleanPath(path)}`, title: page?.title ?? String(path) }; }
+	const { entry, owner } = entryIn(doc, name) ?? {}, file = !entry && moduleIn(doc, name);
+	return entry ? { id: `name:${(owner ?? entry).name}`, title: (owner ?? entry).name } : file ? { id: `file:${file.path}`, title: file.path } : undefined;
+}
 
 // Where the comment of something is, or where it would be
 function placeOf(doc, target) {
@@ -84,10 +96,10 @@ const cut = (text, length) => text.length > length ? `${text.slice(0, length)}\n
  */
 export function createTools(host) {
 	const waiting = () => host.getProposals?.() ?? [];
-	const readable = new Set;
+	const readable = new Map; // the lines of the other files that were found
+	const found = (path, line) => readable.set(path, [...readable.get(path) ?? [], line]);
 
 	/* Finding things */
-	const pageIn = (doc, name) => { const plain = String(name ?? "").replace(/^\.?\//, ""); return [...doc.pages, ...doc.modules.map(x => x.guide).filter(Boolean)].find(x => x.path === plain || x.href === plain); };
 	const missing = (doc, name) => { const near = search(itemsOf(doc), String(name), "", 5).map(x => x.n); return refuse(`There is nothing with the name ${name}.${near.length ? ` Did you mean ${near.join(", ")}?` : ""}`); };
 	const itemsOf = doc => doc.search_items ??= searchItems(doc, { headingsOf, textOfBlocks });
 
@@ -147,11 +159,10 @@ export function createTools(host) {
 		const text = await host.read(path), older = proposalOf(path, { page: true });
 		return { text, now: older ? older.edits.find(x => x.path === path).after : text, older };
 	}
-	const isPath = path => typeof path === "string" && /^(?:[\w@()+ -][\w@()+. -]*\/)*[\w@()+ -][\w@()+. -]*\.(?:md|markdown)$/i.test(path) && !/(?:^|\/)node_modules\//.test(path);
 
 	const text = (description, more) => ({ type: "string", description, ...more });
 	const tool = (name, description, properties, required, run) => ({
-		name, description, parameters: { type: "object", properties, required, additionalProperties: false },
+		name, description, is_proposal: /^(?:describe|edit_page|create_page)$/.test(name), parameters: { type: "object", properties, required, additionalProperties: false },
 		async run(args = {}, { signal } = {}) {
 			for (const x of required) if (args[x] === undefined || args[x] === null) return `Error: ${x} is missing.`;
 			try { return await run(args, signal); }
@@ -160,7 +171,7 @@ export function createTools(host) {
 	});
 
 	return [
-		tool("overview", "Lists the pages and what the code exports, and tells what isn't described yet. Begin with this.", {}, [], async () => {
+		tool("overview", "Lists the pages and what the code exports, and tells what isn't described yet.", {}, [], async () => {
 			const doc = await host.readDoc(), { problems, described, count } = checkDoc(doc);
 			const open = new Set(problems.filter(x => x.message.startsWith("It has")).map(x => x.name)), partly = new Set(problems.filter(x => x.params).map(x => x.name));
 			const long = doc.modules.reduce((sum, x) => sum + x.entries.length, 0) > 250;
@@ -197,18 +208,20 @@ export function createTools(host) {
 			].filter(Boolean).join("\n"), 16000);
 		}),
 
-		tool("source", "Shows the code of a name, and where else it is used, like in tests. It can also show the lines of a file that was found before.", { name: text("A name, or the path of a file"), line: { type: "integer", description: "For a file: the line to begin with" } }, ["name"], async ({ name, line = 1 }) => {
+		tool("source", "Shows the code of a name, and where else it is used, like in tests. It can also show the lines around such a place.", { name: text("A name, or the path of a file"), line: { type: "integer", description: "For a file: the line that was found" } }, ["name"], async ({ name, line }) => {
 			const doc = await host.readDoc(), { entry } = entryIn(doc, name) ?? {};
 			if (!entry) {
-				if (!readable.has(name) && !doc.modules.some(x => x.path === name)) return missing(doc, name);
-				const lines = (await host.read(name) ?? "").split("\n"), from = Math.max(1, Math.trunc(line) || 1);
-				return `${name}, lines ${from} to ${Math.min(lines.length, from + 149)} of ${lines.length}\n\n${cut(lines.slice(from - 1, from + 149).join("\n"), 12000)}`;
+				const places = readable.get(name), is_module = doc.modules.some(x => x.path === name), wanted = Math.trunc(line) || places?.[0] || 1;
+				if (!places && !is_module || isSecretFile(name)) return missing(doc, name);
+				if (!is_module && !places.some(x => Math.abs(x - wanted) <= 60)) refuse(`Only the places where a name was found can be read: ${places.map(x => `line ${x}`).join(", ")}.`);
+				const lines = (await host.read(name) ?? "").split("\n"), from = Math.max(1, wanted - (is_module ? 5 : 25)), to = Math.min(lines.length, from + (is_module ? 119 : 60));
+				return `${name}, lines ${from} to ${to} of ${lines.length}\n\n${withoutSecrets(cut(lines.slice(from - 1, to).join("\n"), 12000))}`;
 			}
 			const { path, begin, end } = entry.source, code = await host.read(path) ?? "";
-			readable.add(path);
-			const start = code.lastIndexOf("\n", begin - 1) + 1, used = (await host.find?.(entry.name) ?? []).filter(x => x.path !== path || Math.abs(x.line - entry.source.line) > 2);
-			for (const x of used) readable.add(x.path);
-			return `${path}, line ${entry.source.line}\n\n${cut(code.slice(start, end ?? start + 3000), 12000)}${used.length ? `\n\nIt is used here:\n${used.slice(0, 25).map(x => `${x.path}:${x.line}  ${x.text.trim().slice(0, 160)}`).join("\n")}` : ""}`;
+			const start = code.lastIndexOf("\n", begin - 1) + 1, used = (await host.find?.(entry.name) ?? []).filter(x => !isSecretFile(x.path) && (x.path !== path || Math.abs(x.line - entry.source.line) > 2)).slice(0, 25);
+			found(path, entry.source.line);
+			for (const x of used) found(x.path, x.line);
+			return `${path}, line ${entry.source.line}\n\n${withoutSecrets(cut(code.slice(start, end ?? start + 3000), 12000))}${used.length ? `\n\nIt is used here:\n${withoutSecrets(used.map(x => `${x.path}:${x.line}  ${x.text.trim().slice(0, 160)}`).join("\n"))}` : ""}`;
 		}),
 
 		tool("check", "Tells what isn't described and what is wrong, in everything or for one name or page.", { name: text("A name or the path of a page. Leave it out for everything.") }, [], async ({ name }) => {
@@ -277,7 +290,7 @@ export function createTools(host) {
 			for (const x of elsewhere.values()) await host.propose(x);
 			if (edits.length) await offer({ id, title, href: entry?.href ?? (owner ? `${module.href}#${owner.id}.${entry.name}` : file.href), edits, is_tried });
 			const left = entry ? givenTo(entry).filter(x => !x.description && !params[x.name]).map(x => x.name) : [];
-			return `It is proposed.${left.length ? ` Still without a description: ${left.join(", ")}.` : ""}${notes.length ? ` The examples aren't tried. ${notes[0]}` : ""}`;
+			return `It is proposed.${left.length ? ` ${left.join(", ")} ${left.length > 1 ? "have" : "has"} no description. Only add it if it was asked for.` : ""}${notes.length ? ` The examples aren't tried. ${notes[0]}` : ""}`;
 		}),
 
 		tool("edit_page", "Proposes changes of a page. Each change has a piece of its text that is there exactly once, and what takes its place. An empty `old` adds the text at the end.", {

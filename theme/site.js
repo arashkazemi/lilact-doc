@@ -195,7 +195,7 @@
 
 	// The editor, if it is turned on. It is only loaded when it is used, or if something that was written waits here.
 	const { edit, token } = document.documentElement.dataset;
-	if (edit && location.protocol !== "file:") {
+	if (edit && edit !== "preview" && location.protocol !== "file:") {
 		const takeToken = () => { // for saving, from the address that the command line shows
 			const [, key] = location.hash.match(/^#token=(\w+)$/) ?? [];
 			if (!key || edit !== "server") return;

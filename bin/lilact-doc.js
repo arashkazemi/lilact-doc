@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ejectTemplate, findProject, makeSite, openFiles, serve, watch, writeSite } from "../src/node.js";
+import { ejectTemplate, findApp, findBundler, findProject, makeSite, openFiles, serve, serveApp, startBundler, THEME, watch, writeSite } from "../src/node.js";
 
 const HELP = `
 Makes a documentation site from the code and the Markdown files of a project.
@@ -10,6 +10,7 @@ Makes a documentation site from the code and the Markdown files of a project.
   npx lilact-doc [folder]             writes the site into the folder "site"
   npx lilact-doc --watch              shows it in the browser, and follows every change
   npx lilact-doc --edit               opens it for writing: the pages, and the comments of the code
+  npx lilact-doc --edit --files       all the files of the project can be changed, and its bundler runs
   npx lilact-doc --check              tells what isn't described, and fails if something is wrong
   npx lilact-doc --eject <template>   copies a template into "doc-theme", to change it
 
@@ -26,6 +27,9 @@ Nothing has to be configured. These are for what should be different, and can al
   --config <file>         another file with the options
   --port <number>         for --watch and --edit (4400)
 
+  --token-time <time>     for --edit: how long the token is accepted, like 30m, 8h or "never" (2h)
+  --bundler <command>     for --files: what makes the project again after a change, or --no-bundler
+  --app <file>            for --files: the page of the project itself, like public/index.html, an address, or --no-app
   --editor                puts the editor into the site, see the README
 
   --no-code, --no-math, --no-search, --no-pwa, --no-live, --no-assistant   leave a part out
@@ -37,16 +41,21 @@ const fail = message => { console.error(`\n  ${message}\n`); process.exit(1); };
 let values, positionals;
 try {
 	({ values, positionals } = parseArgs({
+		args: process.argv.slice(2).filter(x => x !== "--no-bundler" && x !== "--no-app"),
 		allowPositionals: true, allowNegative: true,
-		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, "token-time": string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, files: flag, bundler: string, app: string, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
 	}));
 }
 catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }
 
-const { watch: is_only_shown, edit: is_editing = false, check: is_checking = false, help, version, eject, port, ...given } = values;
+for (const x of ["bundler", "app"]) if (values[x] === undefined && process.argv.includes(`--no-${x}`)) values[x] = false;
+const { watch: is_only_shown, files: is_whole = false, edit: is_editing = is_whole, check: is_checking = false, help, version, eject, port, "token-time": given_time = "2h", ...given } = values;
 const is_watching = is_only_shown || is_editing;
 if (help) { console.log(HELP); process.exit(); }
 if (version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(); }
+
+const [, amount, unit] = given_time.match(/^(\d+(?:\.\d+)?)(m|h|d)$/) ?? [], token_time = given_time === "never" ? Infinity : amount * { m: 1, h: 60, d: 1440 }[unit] * 60000;
+if (!(token_time > 0)) fail(`"${given_time}" isn't a time. Use one like 30m, 8h or 7d, or "never".`);
 
 const folder = positionals[0] ?? ".";
 const messages = new Set;
@@ -83,19 +92,43 @@ try {
 		console.log(`\n  ${summary}\n  ${path.relative(process.cwd(), path.join(project.out, "index.html"))}\n`);
 	}
 	else {
-		let { project, files, summary } = make();
+		let { project, files, summary } = make(), bundler, app;
+		const lasts = token_time === Infinity ? "" : `. It is accepted for ${amount} ${{ m: "minute", h: "hour", d: "day" }[unit]}${Number(amount) === 1 ? "" : "s"}`;
 		const again = () => {
 			messages.clear();
 			try {
+				const older = files;
 				({ project, files, summary } = make());
-				console.log(`  ${summary}`);
+				if (files.size !== older.size || [...files].some(([x, y]) => typeof y === "string" && y !== older.get(x))) console.log(`  ${summary}`); // a log in the folder would make it endless
+				if (is_editing) server.tell("problem", null);
 				server.reload();
+				app?.check();
 			}
-			catch (error) { console.error(`  ! ${error.message}`); }
+			catch (error) {
+				console.error(`  ! ${error.message}`);
+				if (is_editing) server.tell("problem", { message: error.reason ?? error.message, path: error.template && path.relative(project.root, path.join(project.theme, error.template)).split(path.sep).join("/"), line: error.line });
+			}
 		};
 		const watcher = watch(project.root, project.out, again);
-		const server = await serve(() => files, Number(port ?? 4400), is_editing ? openFiles(project.root) : undefined, () => { again(); watcher.skip(); }, token => console.log(`\n  A new token for saving. The older one isn't accepted anymore.\n  ${token}\n`));
-		console.log(`\n  ${summary}\n  ${server.address}${server.token ? `#token=${server.token}\n\n  Saving needs this token. The address above has it already.\n  ${server.token}` : ""}\n`);
+		const page = is_whole ? findApp(project.root, project.options.app) : undefined, is_address = /^https?:/.test(page ?? "");
+		const own_files = is_editing ? openFiles(project.root, { is_whole, has_app: Boolean(page), theme: project.theme, originals: THEME }) : undefined;
+		const server = await serve(() => files, Number(port ?? 4400), own_files, () => { again(); watcher.skip(); bundler?.again(); }, token => console.log(`\n  A new token for saving${lasts}. The older one isn't accepted anymore.\n  ${token}\n\n  Or open this address:\n  ${server.address}#token=${token}\n`), { token_time });
+		console.log(`\n  ${summary}\n  ${server.address}${server.token ? `#token=${server.token}\n\n  Saving needs this token${lasts}. The address above has it already.\n  ${server.token}` : ""}\n`);
+		if (page) {
+			const from = Number(new URL(server.address).port);
+			if (!is_address) app = await serveApp(project.root, page, { port: from + 1, from });
+			own_files.app_place = app ? { port: app.port, start: app.start } : { address: page };
+		}
+		if (is_whole) {
+			const command = findBundler(project.root, project.options.bundler);
+			console.log(`  All the files of the project can be changed. So who has the token can run code on this computer.\n  ${command ? `The bundler is started: ${command}` : "There is no bundler. A script with the name \"watch\" in the package.json is started, or the option \"bundler\"."}\n  ${page ? `The button "App" shows ${page}` : "There is no page of the project itself. An index.html is found, or the option \"app\" tells it."}\n`);
+			if (command) {
+				let last;
+				bundler = startBundler(command, project.root, x => { server.tell("bundler", x); if (x.state !== "running") app?.check(); if (x.state === "wrong" && last !== "wrong") console.error(`  ! The bundler has a problem:\n${x.output.split("\n").slice(-12).map(y => `    ${y}`).join("\n")}`); last = x.state; });
+				for (const x of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(x, () => { bundler.stop(); process.exit(); });
+				process.on("exit", () => bundler.stop());
+			}
+		}
 	}
 }
 catch (error) {

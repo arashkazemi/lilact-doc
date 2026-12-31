@@ -16,6 +16,8 @@ export interface DocEditorProps {
 	doc?: Doc;
 	/** Keeps a picture that is dropped or pasted, and gives its path. */
 	onAddFile?(file: File): Promise<string>;
+	/** Follows a link, that is opened with Ctrl and a click or with its bar. Without it, a new tab is opened. */
+	onOpenLink?(address: string): void;
 	/** The address where a picture of the project can be loaded from. */
 	assetOf?(path: string): string;
 	/** The source of a template of your own, like "Code.jsx", or of "style.css". */

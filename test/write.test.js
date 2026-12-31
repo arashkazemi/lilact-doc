@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { changeParts, textOf } from "../src/comments.js";
-import { addComment, addModuleComment, changeComment, joinChanges, writeComment } from "../src/write.js";
+import { addComment, addModuleComment, changeComment, joinChanges, joinOwn, placeIn, writeComment } from "../src/write.js";
 
 const change = (code, text) => { const begin = code.indexOf("/*"); return changeComment(code, { begin, end: code.indexOf("*/") + 2 }, text); };
 
@@ -58,4 +58,16 @@ test("parts of a comment are changed, and the others stay", () => {
 test("a comment inside of a line", () => {
 	const code = "const A = ({ b }: { b: number }) => 1;";
 	assert.equal(addComment(code, code.indexOf("b: number"), "How\nmany."), "const A = ({ b }: { /** How many. */ b: number }) => 1;");
+});
+
+test("what one person writes at two places at once is joined within a line too", () => {
+	assert.equal(joinOwn("One.\nTwo.", "One. a\nTwo.", "One. b\nTwo!"), "One. a b\nTwo!");
+	assert.equal(joinOwn("A long line", "The long line", "A long line, and more"), "The long line, and more");
+	assert.equal(joinOwn("a word", "a w0rd", "a warm"), undefined);
+	assert.equal(joinOwn("a\nb\nc", "a\nc", "a\nB\nc"), undefined);
+	assert.equal(joinOwn("a\nb", "a\nb", "x"), "x");
+	const place = placeIn("One two three", "Zero One two 3");
+	assert.deepEqual([0, 3, 7, 8, 13].map(place), [0, 3, 7, 8, 14]);
+	assert.deepEqual([4, 10].map(placeIn("One two three", "One 2 two three")), [4, 12]);
+	assert.deepEqual([3, 4, 8, 9].map(placeIn("One\nTwo.\nEnd", "One, a\nTwo. b\nEnd")), [3, 7, 11, 14]);
 });

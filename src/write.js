@@ -104,3 +104,43 @@ export function joinChanges(base, mine, theirs) {
 	if (first.end >= second.begin) return; // also beside each other
 	return [...from.slice(0, first.begin), ...first.lines, ...from.slice(first.end, second.begin), ...second.lines, ...from.slice(second.end)].join("\n");
 }
+
+/**
+ * Joins two texts of the same person, that were written at nearly the same time. Then two changes of one line don't oppose each other, unless
+ * they are about the same letters.
+ */
+export function joinOwn(base, mine, theirs) {
+	const joined = joinChanges(base, mine, theirs), [from, first, second] = [base, mine, theirs].map(x => x.split("\n"));
+	if (joined !== undefined || from.length !== first.length || from.length !== second.length) return joined;
+	const lines = from.map((x, i) => {
+		const y = first[i], z = second[i];
+		if (y === z || z === x) return y;
+		if (y === x) return z;
+		const [a, b] = [y, z].map(text => changeOf(x, text)).sort((a, b) => a.begin - b.begin || a.end - b.end);
+		return a.end > b.begin ? undefined : x.slice(0, a.begin) + a.text + x.slice(a.end, b.begin) + b.text + x.slice(b.end);
+	});
+	return lines.includes(undefined) ? undefined : lines.join("\n");
+}
+// The one part of a text that is another one now
+function changeOf(older, text) {
+	const most = Math.min(older.length, text.length);
+	let a = 0, b = 0;
+	while (a < most && older[a] === text[a]) a++;
+	while (b < most - a && older.at(-1 - b) === text.at(-1 - b)) b++;
+	return { begin: a, end: older.length - b, text: text.slice(a, text.length - b) };
+}
+
+/** Where a place of a text is after it was changed somewhere else. */
+export function placeIn(older, text) {
+	const placeOf = (older, text) => {
+		const { begin, end } = changeOf(older, text), more = text.length - older.length;
+		return at => at <= begin ? at : at >= end ? at + more : Math.min(at, end + more);
+	};
+	const from = older.split("\n"), to = text.split("\n");
+	if (from.length !== to.length) return placeOf(older, text);
+	return at => { // the same lines, so there can be changes in several of them
+		let line = 0, before = 0;
+		for (; at > from[line].length; line++) { at -= from[line].length + 1; before += to[line].length + 1; }
+		return before + placeOf(from[line], to[line])(at);
+	};
+}

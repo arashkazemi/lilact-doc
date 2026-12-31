@@ -1,6 +1,6 @@
 {
   "name": "lilact-doc",
-  "version": "0.3.4",
+  "version": "0.3.6",
   "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, an assistant with the model of your choice, templates in JSX, live examples, formulas, and a search that works on phones.",
   "type": "module",
   "license": "BSD-2-Clause",
@@ -38,6 +38,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "try": "node scripts/try.mjs",
     "build": "node scripts/build.mjs",
     "prepare": "node scripts/build.mjs",
     "test": "node --test test/*.test.js",

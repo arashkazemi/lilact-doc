@@ -7,7 +7,7 @@
 
 import { parseMarkdown } from "../markdown.js";
 import { inlineParts } from "./decorate.js";
-import { joinChanges } from "../write.js";
+import { joinChanges, placeIn } from "../write.js";
 
 const FRONT = /^\uFEFF?---[ \t]*\n[^]*?\n---[ \t]*(?:\n|$)/;
 const ITEM = /^(\s*)([-+*]|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
@@ -222,7 +222,7 @@ export class Editor {
 		if (before !== undefined) for (const x of [this.#past, this.#future]) this.#rebase(x, before.replace(/\r\n?/g, "\n"), after.replace(/\r\n?/g, "\n"));
 		if (text === this.text) return;
 		if (before === undefined) this.#keep();
-		const { chunks, active } = this;
+		const { chunks, active, source: older } = this;
 		this.active = null;
 		this.has_returns = /\r\n/.test(text);
 		this.source = text.replace(/\r\n?/g, "\n");
@@ -231,6 +231,10 @@ export class Editor {
 		// the open block stays open, if it is still there
 		const same = active && this.chunks.filter(x => x.source === active.value).sort((a, b) => Math.abs(a.begin - active.begin) - Math.abs(b.begin - active.begin))[0];
 		if (same) this.active = { ...active, id: same.id, begin: same.begin };
+		else if (active?.value.trim()) { // it is another one now, and the caret stays at its place in it
+			const place = placeIn(older, this.source), [from, to] = active.selection.map(x => place(active.begin + x)), next = this.chunks.find(x => x.begin <= from && to <= x.end);
+			if (next) this.active = { ...active, id: next.id, begin: next.begin, value: next.source, source: next.source, selection: [from - next.begin, to - next.begin] };
+		}
 		this.#tell(false);
 	}
 

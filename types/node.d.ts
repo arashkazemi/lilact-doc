@@ -32,9 +32,13 @@ export interface Options {
 	live?: boolean;
 	editor?: boolean;
 	/** `false` for none. In a published site, it is only there with `true` or `published`. */
-	assistant?: boolean | { model?: string; instructions?: string; published?: boolean };
+	assistant?: boolean | { model?: string; instructions?: string; actions?: number; published?: boolean };
 	libraries?: Record<string, string>;
 	config?: string;
+	/** What `--edit --files` starts beside it, or `false`. Otherwise it is a script of the package.json, like `watch`. */
+	bundler?: string | false;
+	/** The page of the project itself, that `--edit --files` can show: an HTML file or an address. */
+	app?: string | false;
 }
 
 export interface Project { root: string; out: string; name: string; options: Options; entries: string[]; pages: string[] }
@@ -56,10 +60,19 @@ export interface ProjectFiles {
 	rename(options: { path: string; to: string; version?: string | null }): object;
 	add(options: { path: string; content: string }): { path: string };
 	find(options: { name: string }): { found: Array<{ path: string; line: number; text: string }> };
+	/** Only with `is_whole`. */
+	list(): { files: string[]; templates?: { folder: string; files: Record<string, string> } };
+	check(options: { path: string; text: string }): Promise<{ problems: Array<{ message: string; line?: number; column?: number }> }>;
 	picture(path: string): string | undefined;
 }
-export function openFiles(folder: string): ProjectFiles;
+/** With `is_whole`, it is every text file of the project, except secrets and what git ignores. `theme` and `originals` are the folders of the templates. */
+export function openFiles(folder: string, options?: { is_whole?: boolean; has_app?: boolean; theme?: string; originals?: string }): ProjectFiles;
 /** Shows the files to this computer. With `files`, the pages can change the project. */
-export function serve(getFiles: () => Map<string, SiteFile>, port?: number, files?: ProjectFiles, onChange?: (path: string) => void | Promise<void>, onToken?: (token: string) => void): Promise<{ address: string; readonly token?: string; reload(): void; close(): void }>;
+export function serve(getFiles: () => Map<string, SiteFile>, port?: number, files?: ProjectFiles, onChange?: (path: string) => void | Promise<void>, onToken?: (token: string) => void, options?: { /** In milliseconds, two hours if it isn't given. */ token_time?: number }): Promise<{ address: string; readonly token?: string; reload(): void; /** Sends something to the open pages. */ tell(name: string, value: unknown): void; close(): void }>;
+/** The folder of the original templates. */
+export const THEME: string;
+/** The command that makes a project again after changes. */
+export function findBundler(root: string, wanted?: string | false): string | undefined;
+export function startBundler(command: string, root: string, onState: (state: { command: string; state: "running" | "done" | "wrong" | "ended"; output: string }) => void): { again(): void; stop(): void };
 /** Calls a function after the files of a folder are changed. */
 export function watch(root: string, out: string, callback: () => void): (() => void) & { skip(): void };

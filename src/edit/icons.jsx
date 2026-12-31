@@ -35,6 +35,8 @@ const SHAPES = {
 	pen: line("M4 20l1-4L16.5 4.5l3 3L8 19zM14 7l3 3"),
 	page: line("M6 4h8l4 4v12H6zM14 4v4h4"),
 	assistant: line("M5 5h14v11h-7l-4 4v-4H5zM9 9h6M9 12h4"),
+	outside: line("M8 5h11v11M19 5L6 18"),
+	back: line("M15 5l-7 7 7 7"),
 	close: line("M6 6l12 12M18 6L6 18"),
 };
 

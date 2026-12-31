@@ -3,5 +3,6 @@
 */
 
 export { applyProposal, createTools } from "../edit/tools.js";
-export { RULES, runAssistant } from "./run.js";
+export { guardTools, LIMITS, mentionedIn } from "./guard.js";
+export { RULES, rulesFor, runAssistant } from "./run.js";
 export { AssistantInput, AssistantView, startAssistant } from "./view.jsx";

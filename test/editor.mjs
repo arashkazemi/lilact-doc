@@ -45,8 +45,8 @@ await new Promise(resolve => server.listen(0, resolve));
 const address = `http://localhost:${server.address().port}/`;
 
 // npx lilact-doc --edit, with a copy of the test project
-async function startServer(folder, port = 0) {
-	const child = spawn(process.execPath, [path.join(root, "bin/lilact-doc.js"), folder, "--edit", "--port", String(port || 4650 + Math.floor(Math.random() * 300))], { stdio: "pipe" });
+async function startServer(folder, port = 0, ...more) {
+	const child = spawn(process.execPath, [path.join(root, "bin/lilact-doc.js"), folder, "--edit", "--port", String(port || 4650 + Math.floor(Math.random() * 300)), ...more], { stdio: "pipe" });
 	let output = "";
 	child.stderr.on("data", x => { output += x; });
 	const url = await new Promise((resolve, reject) => {
@@ -56,10 +56,11 @@ async function startServer(folder, port = 0) {
 	const token = () => output.match(/\b[0-9a-f]{32}\b(?![^]*\b[0-9a-f]{32}\b)/)[0]; // the last one
 	return { url: url.split("#")[0], begin: url, token, port: Number(new URL(url).port), stop: () => new Promise(resolve => { if (child.signalCode || child.exitCode !== null) return resolve(); child.removeAllListeners("exit"); child.on("exit", resolve); child.kill(); }) };
 }
-async function withProject(run, port) {
+async function withProject(run, port, { more = [], prepare } = {}) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
 	fs.cpSync(path.join(root, "test/project"), folder, { recursive: true });
-	const started = await startServer(folder, port);
+	prepare?.(folder);
+	const started = await startServer(folder, port, ...more);
 	const read = name => fs.existsSync(path.join(folder, name)) ? fs.readFileSync(path.join(folder, name), "utf8") : undefined;
 	const write = (name, text) => fs.writeFileSync(path.join(folder, name), text);
 	try { return await run({ ...started, folder, read, write, server: started }); }
@@ -306,6 +307,47 @@ const TESTS = {
 			await page.locator("#sidebar").getByText("My first page").waitFor();
 		});
 	},
+	async "--edit: the links"(page) {
+		await withProject(async ({ begin, url, read, write }) => {
+			await page.context().route("https://example.com/**", x => x.fulfill({ body: "Outside" }));
+			write("docs/01-start.md", "# Start\n\nGo to [the formulas](02-math.md) or to [a place](https://example.com/there), and to the [part](#part).\n\n## Part\n\nThe end.\n");
+			await page.goto(begin.replace("#", "start.html#"));
+			const bar = page.getByRole("toolbar", { name: "Link" }), link = x => page.locator(".edit-box .finished a", { hasText: x });
+			await link("the formulas").waitFor();
+			await page.evaluate(() => { window.is_same = true; });
+
+			// a click is for writing, and the bar tells where the link leads
+			await link("the formulas").hover();
+			await bar.getByText("math.html").waitFor();
+			await page.mouse.move(5, 500);
+			await bar.waitFor({ state: "detached" });
+			await link("the formulas").click();
+			await page.locator(".edit-box .source-text").waitFor();
+			await bar.getByText("math.html").waitFor();
+			await page.keyboard.press("End");
+			await bar.waitFor({ state: "detached" });
+			await page.keyboard.type(" Yes");
+
+			// with Ctrl, also in the source, and what is written is saved
+			const command = await page.evaluate(() => /Mac/.test(navigator.platform)) ? "Meta" : "Control";
+			await page.locator(".source-text").getByText("the formulas").click({ modifiers: [command] });
+			await page.getByRole("heading", { name: "Formulas" }).waitFor();
+			assert.ok(await page.evaluate(() => window.is_same && location.pathname === "/math.html"));
+			assert.match(read("docs/01-start.md"), /Yes/);
+			await page.goBack();
+			await link("a place").waitFor();
+			const [tab] = await Promise.all([page.waitForEvent("popup"), link("a place").click({ modifiers: [command] })]);
+			assert.equal(tab.url(), "https://example.com/there");
+			await tab.close();
+			await link("part").hover();
+			await bar.getByRole("button", { name: "Open the link" }).click();
+			await page.waitForURL(`${url}start.html#part`);
+			await link("the formulas").click();
+			await bar.waitFor();
+			await page.keyboard.press("Alt+Enter");
+			await page.getByRole("heading", { name: "Formulas" }).waitFor();
+		});
+	},
 	async "--edit: the comments of the code"(page) {
 		await withProject(async ({ url, token, read, write }) => {
 			const before = read("src/Button.tsx");
@@ -460,6 +502,219 @@ const TESTS = {
 			await second.close();
 		});
 	},
+	async "--edit: a token that has expired"(page) {
+		await withProject(async ({ begin, token, read }) => {
+			await page.goto(begin.replace("#", "start.html#"));
+			await page.locator(".edit-box p").first().click();
+			await page.keyboard.type("Early ");
+			await until(() => read("docs/01-start.md").includes("Early "), "it is saved");
+			const second = await page.context().newPage();
+			await second.goto(begin.replace(/#.*/, "start.html"));
+			await second.locator("article p").first().waitFor();
+
+			// it asks by itself, but not while something is typed
+			const dialog = page.getByRole("dialog"), first = token();
+			for (let i = 0; i < 12; i++) { await page.keyboard.type("on "); await page.waitForTimeout(500); assert.equal(await dialog.count(), 0); }
+			await dialog.getByText("The token has expired").waitFor();
+			assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(x => x.startsWith("lilact-doc-token")).length), 0);
+			await dialog.getByRole("button", { name: "Print a new one" }).click();
+			await until(() => token() !== first, "it is printed");
+			await dialog.getByLabel("Token").fill(token());
+			await page.keyboard.press("Enter");
+			await dialog.waitFor({ state: "detached" });
+			await until(() => read("docs/01-start.md").includes("Early on on on on on on on on on on on on"), "all of it is saved");
+			await page.keyboard.type("Late "); // the caret is where it was
+			await until(() => read("docs/01-start.md").includes("on on Late "), "it goes on");
+
+			// the other page has the new one too
+			await second.locator("article p").first().click();
+			await second.locator(".edit-box .source-text").waitFor();
+			await second.close();
+		}, undefined, { more: ["--token-time", "0.08m"] });
+	},
+	async "--files: the code"(page) {
+		const prepare = folder => {
+			fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8")), scripts: { watch: "node watch.mjs" } }, null, 2));
+			fs.writeFileSync(path.join(folder, "watch.mjs"), "import fs from 'node:fs'; const go = () => { try { const text = fs.readFileSync('src/Button.tsx', 'utf8'); console.log(text.includes('BROKEN') ? 'Error: BROKEN' : `Made ${text.length}, 0 errors`); } catch {} }; go(); fs.watch('src', go);");
+			fs.writeFileSync(path.join(folder, ".env"), "KEY=1");
+		};
+		await withProject(async ({ url, begin, token, read, write }) => {
+			const area = page.locator(".code-editor textarea"), state = page.locator(".code-state"), bundler = page.locator(".bundler summary");
+			const typeAfter = async (find, text) => { await area.evaluate((x, find) => { const at = x.value.indexOf(find) + find.length; x.focus(); x.setSelectionRange(at, at); }, find); await page.keyboard.type(text); };
+			const open = async name => { if (await page.getByRole("button", { name: "All files" }).count()) await page.getByRole("button", { name: "All files" }).click(); await page.getByLabel("Find a file").fill(name); await page.keyboard.press("Enter"); await area.waitFor(); };
+
+			// only who has the token sees the files
+			await page.goto(`${url}api/Button.html`);
+			await page.getByRole("button", { name: "Files", exact: true }).click();
+			await page.getByRole("button", { name: "Give the token" }).click();
+			await page.getByRole("dialog").getByRole("textbox").fill(token());
+			await page.keyboard.press("Enter");
+			await page.locator(".file-list").getByText("package.json").waitFor();
+			assert.equal(await page.locator(".file-list").getByText(".env").count(), 0);
+			await bundler.getByText("Bundled").waitFor();
+
+			// a comment in the code comes into the page, without loading it again
+			await page.evaluate(() => { window.is_same = true; });
+			await open("button.tsx");
+			await typeAfter("easy to press", " and nice");
+			await page.locator("#Button").getByText("easy to press and nice").waitFor();
+			assert.match(read("src/Button.tsx"), /easy to press and nice/);
+
+			// one with a mistake isn't saved, unless it is wanted
+			const good = read("src/Button.tsx");
+			await typeAfter("export function Button(", "{{");
+			await state.getByText("Not saved.").waitFor();
+			assert.equal(read("src/Button.tsx"), good);
+			assert.equal(await page.locator(".code-editor .lines .is-wrong").innerText(), String(good.split("\n").findIndex(x => x.includes("export function Button(")) + 1));
+			await page.getByRole("button", { name: "All files" }).click();
+			await page.locator(".file-list").getByText("not saved").waitFor();
+			await page.locator(".file-list li", { hasText: "Button.tsx" }).getByRole("button").click();
+			await page.getByRole("button", { name: "Save it anyway" }).click();
+			await state.getByText("Saved with a mistake.").waitFor();
+			assert.match(read("src/Button.tsx"), /Button\(\{\{\{/);
+			await area.evaluate((x, find) => { const at = x.value.indexOf(find) + find.length; x.focus(); x.setSelectionRange(at, at + 2); }, "export function Button(");
+			await page.keyboard.press("Delete");
+			await until(() => read("src/Button.tsx") === good, "it is good again");
+			await state.getByText("Saved", { exact: true }).waitFor();
+
+			// what the bundler says
+			await typeAfter("and nice", " BROKEN");
+			await bundler.getByText("The bundler has a problem").waitFor();
+			await page.locator(".bundler pre").getByText("Error: BROKEN").waitFor();
+			for (let i = 0; i < 7; i++) await page.keyboard.press("Backspace");
+			await bundler.getByText("Bundled").waitFor();
+
+			// it is changed in another program too
+			write("src/Button.tsx", read("src/Button.tsx").replace("What is in it.", "What is inside."));
+			await until(async () => (await area.inputValue()).includes("What is inside."), "it is taken");
+
+			// the keys
+			await open("package.json");
+			await area.evaluate(x => { x.value.indexOf("{"); x.focus(); x.setSelectionRange(1, 1); });
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("\"private\": true,");
+			await until(() => read("package.json").startsWith("{\n  \"private\": true,\n"), "the next line begins like the others");
+			await page.keyboard.press("Tab");
+			assert.ok((await area.inputValue()).startsWith("{\n  \"private\": true,  \n"));
+			await page.keyboard.press("Escape");
+			await page.keyboard.press("Tab");
+			assert.equal(await page.evaluate(() => document.activeElement.tagName), "BUTTON");
+
+			// another file, another name, and none
+			await page.getByRole("button", { name: "All files" }).click();
+			await page.getByRole("button", { name: "New file" }).click();
+			await page.getByLabel("The path of the new file").fill("src/later.css");
+			await page.getByRole("button", { name: "Make it" }).click();
+			await area.waitFor();
+			await area.fill("a { color: red }");
+			await until(() => read("src/later.css") === "a { color: red }", "it is written");
+			await state.getByRole("button", { name: "Rename" }).click();
+			await page.getByLabel("The new path").fill("src/more/now.css");
+			await page.keyboard.press("Enter");
+			await until(() => read("src/more/now.css") === "a { color: red }" && read("src/later.css") === undefined, "it has the new name");
+			await page.locator(".code-panel h2", { hasText: "now.css" }).waitFor();
+			await state.getByRole("button", { name: "Remove" }).click();
+			await state.getByRole("button", { name: "Remove" }).click();
+			await until(() => read("src/more/now.css") === undefined, "it is removed");
+			await page.getByRole("button", { name: "New file" }).click();
+			await page.getByLabel("The path of the new file").fill(".env");
+			await page.getByRole("button", { name: "Make it" }).click();
+			await page.getByText("can have secrets").waitFor();
+			assert.equal(read(".env"), "KEY=1");
+			assert.ok(await page.evaluate(() => window.is_same), "the page was never loaded again");
+		}, undefined, { more: ["--files"], prepare });
+	},
+	async "--files: the page of the project itself"(page) {
+		const prepare = folder => {
+			fs.mkdirSync(path.join(folder, "public"));
+			fs.writeFileSync(path.join(folder, "public/index.html"), "<!doctype html><body><h1>The app</h1><input><script src=\"app.js\"></script>");
+			fs.writeFileSync(path.join(folder, "public/app.js"), "document.title = 'one'; let all = 'none'; try { all = Object.keys(localStorage).join() || 'none'; } catch {} document.body.append(all, ' ', String(parent === window)); fetch(document.referrer + 'lilact-doc-api', { method: 'POST', headers: { 'x-lilact-doc': '1' } }).then(() => document.body.append(' reached'), () => document.body.append(' closed'));");
+		};
+		await withProject(async ({ begin, url }) => {
+			const app = page.frameLocator(".app-view"), area = page.locator(".code-editor textarea");
+			await page.goto(begin.replace("#", "api/Button.html#"));
+			await page.getByRole("button", { name: "App", exact: true }).click();
+			await app.getByText("The app").waitFor();
+			await app.getByText("none false closed").waitFor(); // it sees nothing of the editor
+			await app.locator("input").fill("kept");
+			await page.getByRole("button", { name: "Docs", exact: true }).click();
+			await page.locator("#Button").waitFor();
+			assert.ok(!await page.locator(".app-view").isVisible());
+			await page.getByRole("button", { name: "App", exact: true }).click();
+			assert.equal(await app.locator("input").inputValue(), "kept");
+
+			// with the code at its side
+			await page.getByRole("button", { name: "Files", exact: true }).click();
+			await page.getByLabel("Find a file").fill("app.js");
+			await page.keyboard.press("Enter");
+			await area.waitFor();
+			await area.fill((await area.inputValue()).replace("'one'", "'two'; document.querySelector('h1').textContent = 'It is new'"));
+			await app.getByText("It is new").waitFor();
+			await page.locator("[data-menu]").click();
+			await page.locator("#sidebar a", { hasText: "Formulas" }).click(); // a page of the documentation
+			await page.getByRole("heading", { name: "Formulas" }).waitFor();
+			assert.ok(!await page.locator(".app-view").isVisible());
+			await page.getByRole("button", { name: "More", exact: true }).click();
+			const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("option", { name: "Open the app in a tab" }).click()]);
+			await tab.getByText("It is new").waitFor();
+			assert.ok(!tab.url().includes("lilact-doc") && !tab.url().startsWith(url) && await tab.evaluate(() => opener === null));
+			await tab.close();
+		}, undefined, { more: ["--files", "--no-bundler"], prepare });
+	},
+	async "--files: the templates"(page) {
+		await withProject(async ({ begin, read, folder }) => {
+			const area = page.locator(".code-editor textarea"), state = page.locator(".code-state"), frame = page.frameLocator(".preview:not(.is-coming)");
+			const own = path.join(folder, "doc-theme/Header.jsx");
+			const typeAfter = async (find, text) => { await area.evaluate((x, find) => { const at = x.value.indexOf(find) + find.length; x.focus(); x.setSelectionRange(at, at); }, find); await page.keyboard.type(text); };
+			const open = async name => { const back = page.getByRole("button", { name: "All files" }); if (await back.count()) await back.click(); else { await page.getByRole("button", { name: "Files", exact: true }).click(); await page.getByText("Templates of these pages").click(); } await page.locator(".file-list li", { hasText: name }).getByRole("button").click(); await area.waitFor(); };
+			await page.goto(begin.replace("#", "api/Button.html#"));
+
+			// it is drawn before it is saved, and the original one stays as it is
+			await open("Header.jsx");
+			await frame.locator("#Button").waitFor();
+			assert.ok(!fs.existsSync(own));
+			await typeAfter("<span>{doc.name}</span>", "<b id=\"mine\">mine</b>");
+			await frame.locator("#mine").waitFor();
+			await until(() => read("doc-theme/Header.jsx")?.includes("mine</b>"), "it is an own copy");
+			const good = read("doc-theme/Header.jsx");
+
+			// mistakes that only show when it runs, and one that never ends
+			await typeAfter("<b id=\"mine\">", "{doc.nothing.at}");
+			await state.getByText("Cannot read properties of undefined").waitFor();
+			assert.equal(await frame.locator("#mine").innerText(), "mine", "the last good one stays");
+			assert.equal(read("doc-theme/Header.jsx"), good);
+			await page.getByRole("button", { name: "Save it anyway" }).click();
+			await page.locator(".build-problem").getByText("The last good ones are shown.").waitFor();
+			await page.locator(".build-problem button", { hasText: "doc-theme/Header.jsx, line" }).waitFor();
+			await area.fill(good);
+			await page.locator(".build-problem").waitFor({ state: "detached" });
+			await area.fill(`${good}\nwhile (true);`);
+			await state.getByText("come to an end").waitFor({ timeout: 18000 });
+			await area.fill(`${good}\nwhile (true) 1;`);
+			await page.waitForTimeout(600);
+			await area.fill(good.replace("mine</b>", "ours</b>")); // the one behind it isn't blamed
+			await until(() => read("doc-theme/Header.jsx").includes("ours</b>"), "the corrected one is saved", 20000);
+			await state.getByText("Saved", { exact: true }).waitFor();
+
+			// the style, and what the readers see afterwards
+			await open("style.css");
+			await area.fill(":root { --accent: rgb(200, 30, 60); }");
+			await until(() => frame.locator(":root").evaluate(x => getComputedStyle(x).getPropertyValue("--accent") === "rgb(200, 30, 60)"), "it has the color");
+			await until(() => read("doc-theme/style.css"), "it is written");
+			await page.getByRole("button", { name: "Close", exact: true }).click();
+			await page.locator("header #mine").waitFor();
+			assert.equal(await page.locator(".preview").count(), 0);
+			assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent")), "rgb(200, 30, 60)");
+
+			// back to the original one
+			await open("Header.jsx");
+			await state.getByRole("button", { name: "Use the original" }).click();
+			await state.getByRole("button", { name: "Remove" }).click();
+			await until(() => !fs.existsSync(own), "it is removed");
+			await until(async () => await frame.locator("#mine").count() === 0, "the original one is drawn");
+			assert.match(await area.inputValue(), /doc\.name/);
+		}, undefined, { more: ["--files", "--no-bundler"] });
+	},
 	async "--edit: an empty folder, and a server that goes away"(page, name) {
 		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-")), read = x => fs.existsSync(path.join(folder, x)) ? fs.readFileSync(path.join(folder, x), "utf8") : undefined;
 		let started = await startServer(folder);
@@ -601,6 +856,8 @@ export default () => {
 			await ask.press("Enter");
 			await page.locator(".sidebar").getByText("Formulas", { exact: true }).click();
 			await page.waitForURL(/math\.html$/);
+			await page.getByText("It also wants to write about Button.").waitFor(); // nothing certain was asked for, so it is one thing
+			await page.getByRole("button", { name: "Allow everything" }).click();
 			await page.getByText("I <b>proposed</b> three texts.").waitFor();
 			assert.equal(await waiting.count(), 3);
 			assert.equal(asked[0].key, "Bearer the-key");
@@ -664,6 +921,66 @@ export default () => {
 			assert.equal(login.code, "the-code");
 			assert.equal(createHash("sha256").update(login.code_verifier).digest("base64url"), login.code_challenge);
 			assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem("lilact-doc-assistant")).key), "own-key");
+		}).finally(() => { provider.close(); provider.closeAllConnections(); });
+	},
+	async "the assistant does only what is asked"(page) {
+		const call = (name, args) => ({ function: { name, arguments: JSON.stringify(args) } });
+		const all = ["Button", "useCounter", "join"].map(name => call("describe", { name, text: `${name} is something.` }));
+		const asked = [];
+		let steps = [];
+		const provider = http.createServer(async (request, response) => {
+			const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type" };
+			if (request.method === "OPTIONS" || request.url.endsWith("/models")) return void response.writeHead(200, cors).end("{}");
+			let body = "";
+			for await (const x of request) body += x;
+			asked.push(JSON.parse(body));
+			const x = steps.shift() ?? "Done.", delta = typeof x === "string" ? { content: x } : { tool_calls: x.map((y, index) => ({ ...y, index, id: `c${Math.random()}` })) };
+			response.writeHead(200, { ...cors, "Content-Type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
+		});
+		await new Promise(resolve => provider.listen(0, resolve));
+		await withProject(async ({ url, token, write }) => {
+			write("lilact-doc.json", JSON.stringify({ assistant: { actions: 6, instructions: "Be short." } }));
+			await until(async () => /"actions":6/.test(await (await fetch(`${url}assets/edit-files.json`)).text()), "the option is read");
+			const ask = page.getByLabel("What should be written?"), waiting = page.locator(".proposal-list li"), send = async (text, ...next) => { steps = next; await ask.fill(text); await ask.press("Enter"); };
+			const button = name => page.locator(".answers").getByRole("button", { name, exact: true });
+			await page.addInitScript(address => window === top && sessionStorage.setItem("lilact-doc-assistant", JSON.stringify({ address, model: "a" })), `http://localhost:${provider.address().port}/v1`);
+			await page.goto(`${url}start.html#token=${token()}`);
+			await page.getByRole("button", { name: "Assistant", exact: true }).click();
+
+			// it wants all of them, and the person says no, and then stops
+			await send("Describe Button", [call("read", { name: "Button" })], all);
+			await page.getByText("It also wants to write about useCounter. You didn't ask for this.").waitFor();
+			assert.equal(await waiting.count(), 1);
+			await button("No").click();
+			await page.getByText("It also wants to write about join.").waitFor();
+			await page.getByRole("button", { name: "Stop", exact: true }).click();
+			await page.getByText("Stopped", { exact: true }).waitFor();
+			assert.deepEqual([await waiting.count(), await page.locator(".answers").count()], [1, 0]);
+			await page.getByText(/thousand letters|\d letters/).first().click();
+			await page.locator(".is-sent li", { hasText: "Read Button" }).waitFor();
+
+			// the next request doesn't send what was read before again, and has the rules and the project
+			await send("Now all of them, please", all);
+			await button("Allow everything").click();
+			await page.getByText("Done.", { exact: true }).waitFor();
+			assert.equal(await waiting.count(), 3);
+			const [system, ...others] = asked.at(-1).messages;
+			assert.match(system.content, /Do exactly what the last message[^]*Its name: petal-ui[^]*The rules of this project\nBe short\.$/);
+			assert.ok(others.some(x => x.role === "tool" && x.content.startsWith("(This result is left out")));
+
+			// a model that doesn't come to an end
+			await send("What is Button?", ...Array.from({ length: 20 }, (_, i) => [call("search", { text: `a${i}` }), call("search", { text: `b${i}` })]));
+			await page.getByText("It has used its 6 actions for this request.").waitFor();
+			const { length } = asked;
+			await page.waitForTimeout(400);
+			assert.equal(asked.length, length);
+			steps = ["Finished."];
+			await page.getByRole("button", { name: "Go on" }).click();
+			await page.getByText("Finished.", { exact: true }).waitFor();
+
+			// the button of a name is only about this name
+			await page.locator(".to-do li").getByRole("button", { name: "Write" }).first().click();
+			await until(() => /^Describe /.test(asked.at(-1).messages.findLast(x => x.role === "user").content), "it is asked");
 		}).finally(() => { provider.close(); provider.closeAllConnections(); });
 	},
 	async "a published site: what is written stays in the browser"(page, name) {

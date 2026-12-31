@@ -66,14 +66,16 @@ export function rectAt(element, begin, end = begin) {
 	return new DOMRect(line.left, line.top, 0, line.height);
 }
 
-/** The offset that is at a place of the screen. */
-export function offsetAt(element, x, y) {
+/** The node and its offset that are at a place of the screen. */
+export function pointAt(element, x, y) {
 	const root = element.getRootNode();
 	const found = document.caretPositionFromPoint?.(x, y, root === document ? undefined : { shadowRoots: [root] });
-	if (found && element.contains(found.offsetNode)) return offsetOf(element, found.offsetNode, found.offset);
+	if (found && element.contains(found.offsetNode)) return [found.offsetNode, found.offset];
 	const range = (root.caretRangeFromPoint?.bind(root) ?? document.caretRangeFromPoint?.bind(document))?.(x, y);
-	if (range && element.contains(range.startContainer)) return offsetOf(element, range.startContainer, range.startOffset);
+	if (range && element.contains(range.startContainer)) return [range.startContainer, range.startOffset];
 }
+/** The same, as an offset in the text of the element. */
+export function offsetAt(element, x, y) { const point = pointAt(element, x, y); return point && offsetOf(element, ...point); }
 
 function writeSelection(element, begin, end) {
 	const { selection } = selectionOf(element);
@@ -104,7 +106,7 @@ export function Source(props) {
 		const element = ref.current, now = state.current;
 		if (now.is_composing) return;
 		if (now.html !== html || now.is_dirty) { element.innerHTML = html; now.html = html; now.is_dirty = false; }
-		if (!selection) return;
+		if (!selection || document.activeElement?.matches("[data-keep-open] :is(input, textarea)")) return; // someone writes at the side
 		if (element.getRootNode().activeElement !== element) element.focus({ preventScroll: true });
 		const current = readSelection(element);
 		if (current?.[0] === selection[0] && current[1] === selection[1]) return;
