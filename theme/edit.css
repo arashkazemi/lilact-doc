@@ -72,6 +72,8 @@
 .is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; }
 @media (hover: hover) { .handle:hover { opacity: 1; } .handle button:hover { background: var(--accent-soft); color: var(--accent); } }
 @media (hover: none), (max-width: 960px) { .handle { display: none; } }
+/* Its room, where the text isn't in the middle of a wide window. With --edit it is there from the beginning, so nothing moves. */
+@media (hover: hover) and (min-width: 961px) { :is([data-token][data-path] main, main:has(.can-edit.is-page)) :is(.text, .ends) { margin-left: max(26px, (100% - var(--text-width)) / 2); } }
 .is-moving { opacity: .4; }
 .is-target::after { content: ""; position: absolute; top: -.6em; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); }
 .after.is-target { position: relative; }

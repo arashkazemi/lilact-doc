@@ -661,6 +661,38 @@ const TESTS = {
 			await tab.close();
 		}, undefined, { more: ["--files", "--no-bundler"], prepare });
 	},
+	async "--files: the buttons beside a text have room"(page) {
+		await withProject(async ({ begin }) => {
+			await page.goto(begin.replace("#", "start.html#"));
+			const handle = page.locator(".handle");
+			for (const panel of ["", "Files", "Assistant"]) {
+				if (panel) await page.getByRole("button", { name: panel, exact: true }).click();
+				for (const width of [1000, 1100, 1200, 1280, 1366, 1440, 1600, 1920]) {
+					await page.setViewportSize({ width, height: 900 });
+					await page.mouse.move(width / 2, 5);
+					await page.locator(".edit-box p").first().hover();
+					await handle.waitFor();
+					await until(async () => { // the list of the pages can still be moving
+						const side = await page.locator("#sidebar").evaluate(x => getComputedStyle(x).visibility === "hidden" ? 0 : x.getBoundingClientRect().right), { x } = await handle.boundingBox();
+						return x >= side + 4;
+					}, `${panel || "alone"} at ${width}`);
+				}
+			}
+		}, undefined, { more: ["--files", "--no-bundler"] });
+	},
+	async "--files: an app that is made later"(page) {
+		await withProject(async ({ begin, folder }) => {
+			await page.goto(begin);
+			const button = page.getByRole("button", { name: "App", exact: true });
+			await button.click();
+			await page.getByRole("dialog").getByText("There is no page of your app yet").waitFor();
+			await page.getByRole("button", { name: "Close" }).click();
+			fs.mkdirSync(path.join(folder, "public"));
+			fs.writeFileSync(path.join(folder, "public/index.html"), "<h1>Now</h1>");
+			await button.click();
+			await page.frameLocator(".app-view").getByText("Now").waitFor();
+		}, undefined, { more: ["--files", "--no-bundler"] });
+	},
 	async "--files: the templates"(page) {
 		await withProject(async ({ begin, read, folder }) => {
 			const area = page.locator(".code-editor textarea"), state = page.locator(".code-state"), frame = page.frameLocator(".preview:not(.is-coming)");

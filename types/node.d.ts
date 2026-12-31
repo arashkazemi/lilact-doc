@@ -66,7 +66,7 @@ export interface ProjectFiles {
 	picture(path: string): string | undefined;
 }
 /** With `is_whole`, it is every text file of the project, except secrets and what git ignores. `theme` and `originals` are the folders of the templates. */
-export function openFiles(folder: string, options?: { is_whole?: boolean; has_app?: boolean; theme?: string; originals?: string }): ProjectFiles;
+export function openFiles(folder: string, options?: { is_whole?: boolean; findApp?: () => Promise<{ address: string } | { port: number; start: string } | undefined>; theme?: string; originals?: string }): ProjectFiles;
 /** Shows the files to this computer. With `files`, the pages can change the project. */
 export function serve(getFiles: () => Map<string, SiteFile>, port?: number, files?: ProjectFiles, onChange?: (path: string) => void | Promise<void>, onToken?: (token: string) => void, options?: { /** In milliseconds, two hours if it isn't given. */ token_time?: number }): Promise<{ address: string; readonly token?: string; reload(): void; /** Sends something to the open pages. */ tell(name: string, value: unknown): void; close(): void }>;
 /** The folder of the original templates. */

@@ -29,11 +29,11 @@ function loadESBuild() {
  * @param {object} [options]
  * @param {boolean} [options.is_whole] - Whether all of the text files can be changed, and not only the ones of the documentation.
  * @param {string} [options.theme] - The folder of the own templates.
- * @param {boolean} [options.has_app] - Whether the page of the project itself can be shown.
+ * @param {() => Promise<{ address: string } | { port: number, start: string } | undefined>} [options.findApp] - Tells where the page of the project itself is.
  * @param {string} [options.originals] - The folder of the original ones.
  * @returns {object} The functions that a page can call through the server.
  */
-export function openFiles(root, { is_whole = false, has_app = false, theme, originals } = {}) {
+export function openFiles(root, { is_whole = false, findApp, theme, originals } = {}) {
 	root = fs.realpathSync(root);
 
 	const isHidden = x => x.toLowerCase() === "node_modules" || (is_whole ? x.toLowerCase() === ".git" : x.startsWith("."));
@@ -93,18 +93,15 @@ export function openFiles(root, { is_whole = false, has_app = false, theme, orig
 		/** A name for the folder. The changes that wait in a browser are kept by it. */
 		id: versionOf(root),
 		is_whole,
-		has_app,
+		has_app: Boolean(findApp),
 
 		/** Whether something can only be read with the token. */
 		isPrivate: (action, name) => ["list", "check", "app"].includes(action) || is_whole && action === "read" && !(typeof name === "string" && isOfDocs(name)),
 
 		read({ path: name }) { const file = placeOf(name, [TEXT, CODE]); mayChange(name); return { text: readText(file) ?? null }; },
 
-		/** Where the page of the project itself is. Whoever starts the server sets `app_place`. */
-		app() {
-			if (!this.app_place) throw problem(404, "There is no page of the project.");
-			return this.app_place;
-		},
+		/** Where the page of the project itself is, or nothing if there is none yet. */
+		async app() { return await findApp?.() ?? {}; },
 
 		/** All the files that can be opened, and the original templates. */
 		list() {

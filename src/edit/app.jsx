@@ -308,15 +308,17 @@ class App {
 	/** The address of the page of the project itself. It is at another port, so its scripts can't reach the editor. */
 	async appAddress() {
 		const { address, port, start } = await this.files.place.app();
+		if (!address && !port) throw Object.assign(new Error("There is no page of your app yet."), { is_missing: true });
 		return address ?? `${location.protocol}//${location.hostname}:${port}${start}`;
 	}
+	#tellApp(error, afterDialog) { this.set(error.is_locked ? { dialog: "token", afterDialog } : error.is_missing ? { dialog: "app" } : { problem: error.message }); }
 	/** Shows the page of the project instead of its documentation, or the documentation again. What is done in it stays. */
 	async setApp(is_shown) {
 		if (is_shown === Boolean(this.is_app)) return;
 		if (is_shown && !$(".app-view")) {
 			let src;
 			try { src = await this.appAddress(); }
-			catch (error) { return this.set(error.is_locked ? { dialog: "token", afterDialog: () => this.files.place.key && this.setApp(true) } : { problem: error.message }); }
+			catch (error) { return this.#tellApp(error, () => this.files.place.key && this.setApp(true)); }
 			const frame = Object.assign(document.createElement("iframe"), { className: "app-view", title: `${this.index.name || "The project"} itself`, allowFullscreen: true });
 			frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation"); // everything but leaving this page
 			frame.src = src;
@@ -329,7 +331,7 @@ class App {
 	async openApp() {
 		const tab = open("", "_blank"); // it is only allowed at once
 		try { const address = await this.appAddress(); tab.opener = null; tab.location.replace(address); }
-		catch (error) { tab?.close(); this.set(error.is_locked ? { dialog: "token" } : { problem: error.message }); }
+		catch (error) { tab?.close(); this.#tellApp(error); }
 	}
 
 	setCode(is_open) {
@@ -918,7 +920,7 @@ function Dialogs() {
 	useEffect(() => { if (dialog) ref.current?.showModal(); }, [dialog]);
 	const act = action => async event => { event.preventDefault(); setMessage(); try { if (await action(Object.fromEntries(new FormData(event.currentTarget.form ?? event.currentTarget)), event) !== false) close(); } catch (error) { setMessage(error.message); } };
 	const { has_panel, has_code } = app;
-	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State, token: Token }[dialog];
+	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State, token: Token, app: NoApp }[dialog];
 	return <>
 		{has_panel && <Panel app={app}/>}
 		{has_code && <CodePanel app={app}/>}
@@ -971,6 +973,15 @@ function PageFacts({ act, close }) {
 		<Buttons name="Save" close={close}/>
 	</form>;
 }
+
+const NoApp = ({ close }) => <div>
+	<h2>There is no page of your app yet</h2>
+	<p>This button shows your app beside its code. It is found if it is one of these files, also if you make it now:</p>
+	<p><code>index.html</code>, or the same in <code>public</code>, <code>static</code>, <code>www</code> or <code>demo</code></p>
+	<p>If it is somewhere else, or has a server of its own, tell it in <code>lilact-doc.json</code>:</p>
+	<p><code>{'{ "app": "http://localhost:5173" }'}</code></p>
+	<footer><button type="button" className="main" onClick={close}>Close</button></footer>
+</div>;
 
 const RemovePage = ({ act, close }) => <form onSubmit={act(() => app.removePage())}>
 	<h2>Remove this page?</h2>

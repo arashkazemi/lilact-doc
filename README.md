@@ -182,7 +182,7 @@ Another command can be in the [options](#options), like `"bundler": "npx vite bu
 
 The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. It is loaded again after the bundler is ready, if something that it uses has changed.
 
-It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
+It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 
 ```json
 { "app": "http://localhost:5173" }
@@ -717,7 +717,7 @@ npm test                               # the parser, the tools and the files
 npx playwright install && npm run test:browser   # everything in the browsers
 ```
 
-`npm run try` works on a copy of `test/project`, so you can change everything in it. `npm run try -- --files` opens all of its files.
+`npm run try` works on a copy of `test/project`, so you can change everything in it. `npm run try -- --files` opens all of its files, with a small app for the button *App*.
 
 ## License
 

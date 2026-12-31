@@ -7,7 +7,7 @@
 - The code, the styles and the other texts open at the side of the page, with colors, line numbers, new files, renaming and removing. The page and its live examples take every change over without being loaded again.
 - A file with a mistake isn't saved, and its line is marked. You can save it anyway.
 - The templates of the pages are drawn while you write them, before anything is saved, and your own copy is made by itself. Mistakes are shown with their line, also in a template that never comes to an end.
-- *App* in the top bar shows the page of the project itself, and *Docs* its documentation again. It is loaded again after bundling. It is found by itself, or is given by the new option `app`, also as the address of another server.
+- *App* in the top bar shows the page of the project itself, and *Docs* its documentation again. If there is none yet, it tells what is needed. It is loaded again after bundling. It is found by itself, or is given by the new option `app`, also as the address of another server.
 - The bundler of the project runs beside it, if there is a script like `watch`, or the new option `bundler`. The page shows what it says.
 - It is a switch of its own, as who can change code can run it. Files with secrets, what git ignores, `.git` and `node_modules` can't be opened, and nothing can be read without the token.
 
@@ -17,6 +17,7 @@
 
 **Others**
 
+- The buttons beside a text were partly over the list of the pages, or outside of the window, unless the window was wide.
 - The menu *More* was behind the assistant.
 - An open text no longer takes the focus away from somebody who writes to the assistant.
 - An open text stays open if the file is changed somewhere else in the same block, and the caret stays at its place in it.

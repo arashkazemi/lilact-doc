@@ -110,18 +110,21 @@ try {
 			}
 		};
 		const watcher = watch(project.root, project.out, again);
-		const page = is_whole ? findApp(project.root, project.options.app) : undefined, is_address = /^https?:/.test(page ?? "");
-		const own_files = is_editing ? openFiles(project.root, { is_whole, has_app: Boolean(page), theme: project.theme, originals: THEME }) : undefined;
+		const pageOfApp = () => findApp(project.root, project.options.app), page = is_whole && pageOfApp();
+		let starting;
+		const showApp = async () => { // it can also be made later
+			const page = pageOfApp();
+			if (!page || /^https?:/.test(page)) return page && { address: page };
+			const from = Number(new URL(server.address).port);
+			app = await (starting ??= serveApp(project.root, page, { port: from + 1, from }));
+			return { port: app.port, start: app.start };
+		};
+		const own_files = is_editing ? openFiles(project.root, { is_whole, findApp: is_whole && project.options.app !== false ? showApp : undefined, theme: project.theme, originals: THEME }) : undefined;
 		const server = await serve(() => files, Number(port ?? 4400), own_files, () => { again(); watcher.skip(); bundler?.again(); }, token => console.log(`\n  A new token for saving${lasts}. The older one isn't accepted anymore.\n  ${token}\n\n  Or open this address:\n  ${server.address}#token=${token}\n`), { token_time });
 		console.log(`\n  ${summary}\n  ${server.address}${server.token ? `#token=${server.token}\n\n  Saving needs this token${lasts}. The address above has it already.\n  ${server.token}` : ""}\n`);
-		if (page) {
-			const from = Number(new URL(server.address).port);
-			if (!is_address) app = await serveApp(project.root, page, { port: from + 1, from });
-			own_files.app_place = app ? { port: app.port, start: app.start } : { address: page };
-		}
 		if (is_whole) {
 			const command = findBundler(project.root, project.options.bundler);
-			console.log(`  All the files of the project can be changed. So who has the token can run code on this computer.\n  ${command ? `The bundler is started: ${command}` : "There is no bundler. A script with the name \"watch\" in the package.json is started, or the option \"bundler\"."}\n  ${page ? `The button "App" shows ${page}` : "There is no page of the project itself. An index.html is found, or the option \"app\" tells it."}\n`);
+			console.log(`  All the files of the project can be changed. So who has the token can run code on this computer.\n  ${command ? `The bundler is started: ${command}` : "There is no bundler. A script with the name \"watch\" in the package.json is started, or the option \"bundler\"."}\n  ${page ? `The button "App" shows ${page}` : "There is no page of your app yet. The button \"App\" tells what is needed."}\n`);
 			if (command) {
 				let last;
 				bundler = startBundler(command, project.root, x => { server.tell("bundler", x); if (x.state !== "running") app?.check(); if (x.state === "wrong" && last !== "wrong") console.error(`  ! The bundler has a problem:\n${x.output.split("\n").slice(-12).map(y => `    ${y}`).join("\n")}`); last = x.state; });
