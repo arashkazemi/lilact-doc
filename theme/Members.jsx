@@ -10,6 +10,7 @@ const Text = ({ text, path }) => {
 // Whether the description already has the default value
 const isTold = x => /default/i.test(x.description ?? "") && x.description.includes(String(x.default).replace(/^["'`]|["'`]$/g, ""));
 
+// "required" is only told if there is a type, as without one nobody has said it
 /** The parameters of a function, the props of a component or the members of a type: names, types, defaults and what they are for. */
 export default function Members({ title, members, path, others = [], level = 0 }) {
 	if (!members.length && !others.length) return null;
@@ -19,7 +20,7 @@ export default function Members({ title, members, path, others = [], level = 0 }
 			<dt>
 				<code className="name">{x.rest && "..."}{x.name}</code>
 				{x.type && <code className="type"><Highlighted language="ts" code={x.type}/></code>}
-				{!x.optional && !x.rest && x.is_param && <span className="required">required</span>}
+				{x.type && !x.optional && !x.rest && x.is_param && <span className="required">required</span>}
 			</dt>
 			<dd>
 				{x.source ? <Editable of={x}><Text text={x.description} path={path}/></Editable> : <Text text={x.description} path={path}/>}

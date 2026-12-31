@@ -84,6 +84,27 @@ function divideMarks(head, tail, value, at, { math }) {
 	return [head, tail];
 }
 
+// If a line of `---` comes to the beginning of the text, it isn't the beginning of the properties. An empty line before it is enough for that.
+const keepFront = (text, front) => !front && FRONT.test(text) ? `\n${text}` : text;
+
+const areApart = (a, b, options) => a === undefined || b === undefined || cut(`\n${a}\n\n${b}`, { ...options, tags: false }).chunks.length === 2;
+
+/**
+ * Two lists become one if nothing is between them, and so do two codes that are only indented. This gives the source of a list, a code or a
+ * formula with other marks, so that it stays apart from its neighbours. If there is no way, it is `undefined`.
+ */
+function apartFrom(before, source, after, options) {
+	const withMark = mark => {
+		const { length } = source.match(/^ *(?:[-+*]|\d+[.)])/)?.[0] ?? "";
+		return source.replace(/^( {0,3})(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/gm, (all, x, number) => x.length <= length ? `${x}${number ?? ""}${mark}` : all);
+	};
+	const { kind } = kindOf(source, options), [fence] = source.match(/(?<=^ {0,3})(?:`{3,}|~{3,}|\$\$)/) ?? [];
+	const others = kind === "list" ? (/^\s*\d/.test(source) ? [".", ")"] : ["-", "*", "+"]).map(withMark)
+		: fence ? [`${source}\n${fence}`] // it had no end until now, as it was the last block
+		: [`\`\`\`\n${source.replace(/^(?: {4}|\t)/gm, "")}\n\`\`\``];
+	return [source, ...others].find(x => areApart(before, x, options) && areApart(x, after, options));
+}
+
 let count = 0;
 
 export class Editor {
@@ -111,7 +132,7 @@ export class Editor {
 	get text() {
 		const { source, active } = this;
 		const text = active && !active.value.trim() ? this.#without(active.begin, active.begin + active.value.length) : source;
-		return this.has_returns ? text.replace(/\n/g, "\r\n") : text;
+		return this.has_returns ? keepFront(text, this.front).replace(/\n/g, "\r\n") : keepFront(text, this.front);
 	}
 
 	// The source without one block, and with one empty line at its place
@@ -130,12 +151,13 @@ export class Editor {
 		this.has_returns = /\r\n/.test(text);
 		this.source = text.replace(/\r\n?/g, "\n");
 		this.chunks = [];
-		this.#cut();
+		this.#cut(true);
 	}
 
 	// The blocks that are as before keep their ids, so what is drawn for them stays
-	#cut() {
+	#cut(front_now = this.front) {
 		const old = this.chunks;
+		this.source = keepFront(this.source, front_now);
 		const { front, chunks, parsed } = cut(this.source, this.options);
 		let i = 0, j = 0;
 		while (i < old.length && i < chunks.length && old[i].source === chunks[i].source) chunks[i].id = old[i++].id;
@@ -150,7 +172,7 @@ export class Editor {
 		if (is_changed) this.onChange?.(this.text);
 	}
 
-	#state() { return { source: this.source, active: this.active && { ...this.active } }; }
+	#state() { return { source: this.source, front: this.front, active: this.active && { ...this.active } }; }
 
 	// Keeps the state before a change. What is typed without a pause is one step.
 	#keep(is_typing = false) {
@@ -166,12 +188,12 @@ export class Editor {
 	#go(from, to) {
 		if (!from.length) return false;
 		to.push(this.#state());
-		const { source, active } = from.pop();
+		const { source, front, active } = from.pop();
 		this.source = source;
 		this.#typed_at = 0;
 		this.active = null;
-		this.#cut();
-		if (active) this.#adopt(active);
+		this.#cut(front);
+		if (active) this.#adopt({ ...active, begin: active.begin + this.source.length - source.length });
 		this.#tell(true);
 		return true;
 	}
@@ -200,7 +222,7 @@ export class Editor {
 		this.has_returns = /\r\n/.test(text);
 		this.source = text.replace(/\r\n?/g, "\n");
 		this.chunks = chunks;
-		this.#cut();
+		this.#cut(true);
 		// the open block stays open, if it is still there
 		const same = active && this.chunks.filter(x => x.source === active.value).sort((a, b) => Math.abs(a.begin - active.begin) - Math.abs(b.begin - active.begin))[0];
 		if (same) this.active = { ...active, id: same.id, begin: same.begin };
@@ -292,8 +314,8 @@ export class Editor {
 		if (!this.active) return;
 		text = text.replace(/\r\n?/g, "\n");
 		const { value, selection: [a, b], begin } = this.active;
-		const is_block = /^(?:paragraph|heading)$/.test(kindOf(value, this.options).kind) && /\n[ \t]*\n|^(?:#{1,6} |[-+*] |\d+[.)] |>|```|~~~|\|)/m.test(text);
-		if (is_block && value.slice(0, a).trim()) text = text.replace(/^\n*(?=(?:#{1,6} |[-+*] |\d+[.)] |>|```|~~~|\|))/, "\n\n");
+		const is_block = /^(?:paragraph|heading)$/.test(kindOf(value, this.options).kind) && /\n[ \t]*\n|^(?:#{1,6} |[-+*] |\d+[.)] |>|```|~~~|\||\$\$\n)/m.test(text);
+		if (is_block && value.slice(0, a).trim()) text = text.replace(/^\n*(?=(?:#{1,6} |[-+*] |\d+[.)] |>|```|~~~|\||\$\$\n))/, "\n\n");
 		if (is_block) text = text.trimEnd();
 		this.input(value.slice(0, a) + text + (is_block && value.slice(b).trim() ? "\n\n" : "") + value.slice(b), a + text.length);
 		if (is_block) this.#settle(begin + a + text.length);
@@ -495,6 +517,12 @@ export class Editor {
 		for (const x of list.reverse()) {
 			const [begin, end] = this.active?.id === x.id ? [this.active.begin, this.active.begin + this.active.value.length] : [x.begin, x.end];
 			this.source = this.#without(begin, end);
+			const index = this.chunks.indexOf(x), [before, after] = [this.chunks[index - 1], this.chunks[index + 1]];
+			this.chunks.splice(index, 1);
+			if (!before || !after || areApart(before.source, after.source, this.options)) continue;
+			const { source } = after, at = this.source.indexOf(source, begin - 2); // two lists that were apart stay apart
+			this.#part(after);
+			this.#put(at, at + source.length, `${after.source === source ? "<!-- -->\n\n" : ""}${after.source}`);
 		}
 		this.active = null;
 		this.#cut();
@@ -519,16 +547,22 @@ export class Editor {
 		order.splice(target, 0, x);
 
 		const end = this.source.slice(this.chunks.at(-1).end) || "\n";
-		this.source = this.source.slice(0, this.chunks[0].begin) + order.map((y, i) => {
-			const old = this.chunks.indexOf(y), next = order[i + 1];
-			if (!next) return y.source;
-			return y.source + (this.chunks[old + 1] === next ? this.source.slice(y.end, next.begin) : "\n\n");
-		}).join("") + end;
+		const between = order.map((y, i) => i === order.length - 1 ? "" : this.chunks[this.chunks.indexOf(y) + 1] === order[i + 1] ? this.source.slice(y.end, order[i + 1].begin) : undefined);
+		const beside = [x, order[target + 1], order[target - 1], this.chunks[index + 1], this.chunks[index - 1]]; // where it is now, and where it was
+		this.source = this.source.slice(0, this.chunks[0].begin);
 		this.chunks = order;
+		for (const y of beside) this.#part(y);
+		this.source += order.map((y, i) => y.source + (between[i] ?? (areApart(y.source, order[i + 1].source, this.options) ? "\n\n" : "\n\n<!-- -->\n\n"))).join("") + end;
 		this.#cut();
 		if (selection) this.open(id, ...selection);
 		else this.#tell();
 		this.onChange?.(this.text);
+	}
+
+	// Gives a block other marks, if it would be one with what is beside it now
+	#part(x) {
+		const index = this.chunks.indexOf(x), [before, after] = [this.chunks[index - 1], this.chunks[index + 1]].map(y => y?.source);
+		if (/^(?:list|code|math)$/.test(x?.kind)) x.source = apartFrom(before, x.source, after, this.options) ?? x.source;
 	}
 
 	/** Moves a block one place up or down. */
@@ -540,7 +574,7 @@ export class Editor {
 
 	duplicate(id) {
 		const source = this.active?.id === id ? this.active.value : this.chunk(id)?.source;
-		if (source) this.insertAfter(id, source);
+		if (source) this.insertAfter(id, apartFrom(source, source, this.chunks[this.indexOf(id) + 1]?.source, this.options) ?? source);
 	}
 
 	/** Changes the source of a block that isn't open, like a check mark in a list. */
@@ -622,7 +656,7 @@ export class Editor {
 		else lines[index] = line;
 		const rest = this.source.slice(this.front.length);
 		this.source = (lines.some(x => x.trim()) ? `---\n${lines.join("\n")}\n---\n${this.front ? "" : "\n"}` : "") + (lines.some(x => x.trim()) ? rest : rest.replace(/^\n+/, ""));
-		this.#cut();
+		this.#cut(true);
 		this.#tell(true);
 	}
 }

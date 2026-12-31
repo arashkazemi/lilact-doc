@@ -355,7 +355,7 @@ function makeEntry({ find }) {
 			return {
 				name, rest: x.rest || undefined, optional: x.optional || Boolean(x.default) || documented?.optional || undefined, type,
 				default: defaultIn(file, target.t === "name" && x.default) ?? documented?.default, description: documented?.description ?? "",
-				members: members.filter(y => !y.is_ignored), others: from_type.others.filter(y => y !== type || members.length), is_pattern: target.t !== "name" || undefined,
+				members: members.filter(y => !y.is_ignored && (y.description || !y.name.startsWith("_"))), others: from_type.others.filter(y => y !== type || members.length), is_pattern: target.t !== "name" || undefined,
 			};
 		});
 		// the ones that are only in the comment, like the ones that are read from arguments
@@ -411,7 +411,12 @@ function makeEntry({ find }) {
 		if (value?.t === "name") { // another name of the same function
 			const other = find(file, value.name);
 			const same = other?.file === file && innerValue(other.node.t === "variable" ? other.node.value : other.node, file);
-			if (same?.t === "function") value = same;
+			if (same?.t === "function") { // what its own comment doesn't tell about the parameters is there
+				const theirs = parseComment(commentOf(file, (other.statement ?? other.node).begin, other.node.begin)?.text);
+				value = same;
+				if (!parsed.params.length) parsed.params = theirs.params;
+				parsed.returns ??= theirs.returns;
+			}
 		}
 		const entry = {
 			name, ...partsOf(parsed), comment: (comment ?? (node.t === "typedef" ? node : undefined)) && { path: file.path, begin: (comment ?? node).begin, end: (comment ?? node).end },

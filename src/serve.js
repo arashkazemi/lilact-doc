@@ -18,10 +18,16 @@ const typeOf = name => `${TYPES[name.split(".").at(-1).toLowerCase()] ?? "text/p
  * @param {number} [port]
  * @param {object} [project] - From `openFiles`, if the pages can change the project. `onChange` is called after that, before the page
  * gets its answer.
+ * @param {(token: string) => void} [onToken] - Shows a new token to the person, if the page asks for one. The older one is no longer accepted.
+ * @returns {Promise<object>} With the `address`. If the project can be changed, also the `token` that the person has to give to the page for
+ * that. It is never in the pages or in the answers.
  */
-export async function serve(getFiles, port = 4400, project, onChange = () => {}) {
+export async function serve(getFiles, port = 4400, project, onChange = () => {}, onToken) {
 	const clients = new Set;
 	const token = crypto.randomUUID(), nonce = crypto.randomUUID(); // only the pages of this server know them
+	const makeKey = () => crypto.randomBytes(16).toString("hex"), digest = x => crypto.createHash("sha256").update(String(x)).digest(); // and only the person knows this one
+	let key = makeKey(), made_at = 0;
+	const isAllowed = request => crypto.timingSafeEqual(digest(request.headers["x-lilact-doc-token"]), digest(key));
 	const server = http.createServer((request, response) => {
 		if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(request.headers.host ?? "")) return void response.writeHead(403).end();
 		let name;
@@ -64,9 +70,17 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {})
 			let size = 0;
 			for await (const x of request) { if ((size += x.length) > 1e8) return send(413, { error: "It is too large." }); parts.push(x); }
 			const { action, ...options } = JSON.parse(Buffer.concat(parts).toString("utf8"));
-			if (!["read", "write", "remove", "rename", "add", "find"].includes(action)) return send(400, { error: "It isn't known." });
+			if (!["read", "write", "remove", "rename", "add", "find", "unlock", "renew"].includes(action)) return send(400, { error: "It isn't known." });
+			if (action === "renew") { // the answer doesn't have it: only who sees the command line can go on
+				if (!onToken) return send(400, { error: "It can't be shown again." });
+				if (Date.now() - made_at > 1000) { made_at = Date.now(); onToken(key = makeKey()); }
+				return send(200, {});
+			}
+			const is_reading = action === "read" || action === "find";
+			if (!is_reading && !isAllowed(request)) return send(401, { error: "Saving needs the token that the command line shows.", is_locked: true });
+			if (action === "unlock") return send(200, {});
 			const result = project[action](options);
-			if (action !== "read" && action !== "find") await onChange(options.path);
+			if (!is_reading) await onChange(options.path);
 			send(200, result);
 		}
 		catch (error) { send(error.status ?? 500, { error: error.message, text: error.text }); }
@@ -79,7 +93,7 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {})
 		}
 		catch (error) { if (error.code !== "EADDRINUSE" || i > 20) throw error; server.removeAllListeners("error"); }
 	}
-	return { address: `http://localhost:${server.address().port}/`, reload: () => clients.forEach(x => x.write("data: changed\n\n")), close: () => { clients.forEach(x => x.end()); server.close(); } };
+	return { address: `http://localhost:${server.address().port}/`, get token() { return project && key; }, reload: () => clients.forEach(x => x.write("data: changed\n\n")), close: () => { clients.forEach(x => x.end()); server.close(); } };
 }
 
 /**

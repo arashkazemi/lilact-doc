@@ -158,6 +158,27 @@ test("the properties of a page", () => {
 	assert.equal(x.text, "Text\n");
 });
 
+test("moving blocks loses nothing", () => {
+	const moved = (text, from, to) => { const x = new Editor(text); x.move(x.chunks[from].id, x.chunks[to]?.id); const result = x.text; x.undo(); assert.equal(x.text, text); return result; };
+	// a line of --- at the beginning isn't the beginning of the properties
+	assert.equal(moved("# A\n\n---\n\nb\n\n---\n\nc\n", 0, 2), "\n---\n\n# A\n\nb\n\n---\n\nc\n");
+	const x = new Editor("# A\n\n---\n\nb\n\n---\n");
+	x.remove(x.chunks[0].id);
+	assert.equal(x.text, "\n---\n\nb\n\n---\n");
+	assert.deepEqual(new Editor(x.text).chunks.map(y => y.kind), ["rule", "paragraph", "rule"]);
+	// two lists stay two
+	assert.equal(moved("- a\n- b\n\nc\n\n- d\n", 2, 1), "- a\n- b\n\n* d\n\nc\n");
+	assert.equal(moved("1. a\n\nc\n\n2. d\n   1. e\n", 1), "1. a\n\n2) d\n   1. e\n\nc\n");
+	const y = new Editor("- a\n\nb\n\n- c\n");
+	y.remove(y.chunks[1].id);
+	assert.equal(y.text, "- a\n\n* c\n");
+	y.duplicate(y.chunks[1].id);
+	assert.equal(new Editor(y.text).chunks.length, 3);
+	// and codes too, also one without an end
+	assert.equal(moved("    a\n\nb\n\n    c\n", 1), "    a\n\n```\nc\n```\n\nb\n");
+	assert.equal(moved("a\n\n```\nb", 1, 0), "```\nb\n```\n\na\n");
+});
+
 test("anything that is done keeps the text whole", () => { // by chance, but the same every time
 	let seed = 7;
 	const chance = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;

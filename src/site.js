@@ -174,7 +174,7 @@ ${body}
 
 	const hasTitle = ({ blocks }) => blocks.some(x => x.t === "heading" && x.level === 1 || x.t === "html" && /<h1\b/i.test(x.text));
 	const MarkdownPage = ({ page }) => [
-		!hasTitle(page.document) && h("h1", { key: "title" }, page.is_home && !page.front.title ? doc.name : page.title),
+		(!page.is_home || page.front.title) && !hasTitle(page.document) && h("h1", { key: "title" }, page.title), // the first page is as it is written
 		h(Editable, { key: "text", of: page.document }, h(templates.Markdown, { document: page.document })),
 	];
 	for (const x of doc.pages) drawPage({ href: x.href, title: x.is_home ? doc.name : x.title, summary: x.is_home && !x.front.description && doc.description || x.summary, label: x.label, content: [MarkdownPage, { page: x }], editPath: x.path });

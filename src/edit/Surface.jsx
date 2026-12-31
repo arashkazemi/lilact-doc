@@ -7,13 +7,14 @@ import { uniqueSlug } from "../doc.js";
 import { plainText, parseInline } from "../markdown.js";
 import { decorate, htmlOf, sourceOffset } from "./decorate.js";
 import { kindOf } from "./Editor.js";
-import { COMMANDS, FormulaTools, insertTemplate } from "./Formula.jsx";
+import { FormulaTools } from "./Formula.jsx";
 import { Tool } from "./icons.jsx";
 import { findItems, KINDS_OF_BLOCKS, TAGS, TEMPLATES } from "./insert.js";
 import { Menu, pressInMenu } from "./Menu.jsx";
 import { toMarkdown } from "./paste.js";
 import { offsetAt, offsetOf, rangeIn, rectAt, selectionOf, Source } from "./Source.jsx";
 import { Table } from "./Table.jsx";
+import { addRow, closeItself, findSigns, fromLatex, insertTemplate, isLatex, nextPlace, tableAt } from "./tex.js";
 
 const { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = Lilact;
 
@@ -23,6 +24,11 @@ const keysOf = text => is_mac ? text.replace("Ctrl+", "⌘").replace("Shift+", "
 
 // The parts of a line that are formulas, or a name that is being written
 const formulaAt = (text, at) => { for (const x of text.matchAll(/(?<![\\$])\$(?![\s$])((?:\\.|[^\\$\n])*?)\$(?!\d)/g)) if (at > x.index && at < x.index + x[0].length) return { begin: x.index + 1, text: x[1] }; };
+const formulaIn = (value, at, kind) => {
+	if (kind !== "math") return formulaAt(value, at);
+	const begin = value.match(/^\s*\$\$/)?.[0].length ?? 0, text = value.slice(begin).replace(/\$\$\s*$/, "");
+	return { begin, text };
+};
 
 // A block that is finished. Its HTML is only written when it is another one, so what runs in it stays.
 const Finished = memo(function Finished({ html, onDrawn }) {
@@ -142,7 +148,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		{ id: "remove", title: "Remove", icon: "remove", run: () => editor.remove(menu.id) },
 	] : menu.type === "turn" ? KINDS_OF_BLOCKS.map(x => ({ ...x, run: () => editor.turnInto(x.id) }))
 		: menu.type === "name" ? [...names ?? []].filter(([x]) => x.toLowerCase().includes(menu.query.toLowerCase())).sort(([a], [b]) => a.toLowerCase().indexOf(menu.query.toLowerCase()) - b.toLowerCase().indexOf(menu.query.toLowerCase()) || a.length - b.length).slice(0, 8).map(([x, { kind }]) => ({ id: x, title: x, hint: kind, run: () => complete(`${x}]]`) }))
-		: menu.type === "command" ? COMMANDS.filter(x => x.name.toLowerCase().startsWith(menu.query.toLowerCase())).slice(0, 8).map(x => ({ id: x.text, title: x.name, html: drawMath(x.shown, false), run: () => template(x.text, menu.query.length + 1) }))
+		: menu.type === "command" ? findSigns(menu.query, true).slice(0, 8).map(x => ({ id: x.text, title: x.name, hint: x.words.split(" ").slice(0, 3).join(" "), html: drawMath(x.shown, false), run: () => template(x.text, menu.query.length + 1) }))
 		: findItems([...options.tags ? [...params.map(x => ({ id: `@param ${x} - `, title: `Describe ${x}`, icon: "tag", is_tag: true })), ...TAGS] : [], ...KINDS_OF_BLOCKS, ...TEMPLATES.filter(x => !x.is_file || onAddFile)], menu.query);
 	const pick = item => Lilact.flushSync(() => { const now = menu; setMenu(null); item.run ? item.run() : insert(item, now); });
 	const choose = index => setMenu({ ...menu, chosen: index });
@@ -154,6 +160,9 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		const { value, selection: [a, b] } = editor.active;
 		editor.input(...insertTemplate(value.slice(0, a - count) + value.slice(a), a - count, b - count, text));
 	}
+
+	const formula = kind && !is_table && options.math && (kind.kind === "math" || has_marks) ? formulaIn(active.value, begin, kind.kind) : undefined;
+	const changeFormula = (text, at = text.trimEnd().length) => { const { value } = editor.active; editor.input(value.slice(0, formula.begin) + text + value.slice(formula.begin + formula.text.length), formula.begin + at); };
 
 	// Puts something at the place of `/`, or after a block
 	function insert(item, { query, after }) {
@@ -213,6 +222,8 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		if (data.files.length && onAddFile && !data.getData("text/plain")) return void addFiles([...data.files]);
 		const text = data.getData("text/plain"), html = data.getData("text/html"), { value, selection: [a, b] } = editor.active;
 		if (has_marks && a < b && /^https?:\/\/\S+$/.test(text.trim())) return editor.input(`${value.slice(0, a)}[${value.slice(a, b)}](${text.trim()})${value.slice(b)}`, b + text.trim().length + 4);
+		if (kind.kind === "math") return editor.paste(text.trim().replace(/^(?:\$\$|\\\[)([^]*?)(?:\$\$|\\\])$/, (_, x) => x.trim()));
+		if (!is_plain && has_marks && options.math && isLatex(text)) return editor.paste(fromLatex(text));
 		editor.paste(!is_plain && has_marks && html && toMarkdown(html) || text);
 	}
 
@@ -240,7 +251,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 			if (key === "Enter") return stop(() => editor.insertAfter(active.id, ""));
 			if (has_marks || is_table) {
 				const mark = { b: "**", i: "*", e: "`", m: "$" }[letter];
-				if (mark && !is_table) return stop(() => wrap(mark));
+				if (mark && !is_table) return stop(() => wrap(mark, mark, mark === "$" ? "x" : undefined));
 				if (letter === "x" && shiftKey) return stop(() => wrap("~~"));
 				if (letter === "k" && !is_table) return stop(link);
 			}
@@ -250,6 +261,10 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		if (has_command && altKey && /^Digit[0-6]$/.test(event.code) && has_marks) return stop(() => editor.turnInto(event.code === "Digit0" ? "paragraph" : `heading ${event.code[5]}`));
 		if (key === "Escape") return stop(() => { const { id } = active; editor.close(); setBubble(); if (is_page && editor.chunk(id)) { setChosen([id]); ref.current.focus({ preventScroll: true }); } onLeave?.(); });
 		if (altKey && (key === "ArrowUp" || key === "ArrowDown")) return stop(() => editor.shift(active.id, key === "ArrowUp" ? -1 : 1));
+		if (key === "Tab" && !altKey && element && formula) { // to the next empty place, and then out of the formula
+			const at = active.selection[0] - formula.begin, next = nextPlace(formula.text, at, shiftKey ? -1 : 1);
+			if (next !== undefined || !shiftKey && has_marks) return stop(() => editor.select(formula.begin + (next ?? formula.text.length + 1)));
+		}
 		if (key === "Tab" && !altKey) { if (/^(?:list|code|math)$/.test(kind.kind) && editor.indent(shiftKey)) stop(() => {}); return; }
 		if (!element || altKey) return;
 
@@ -298,13 +313,18 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 	/* The menu that comes while writing */
 	function type(value, a, b) {
 		const before = editor.active?.value;
+		const written = options.math && a === b && formulaIn(value, a, kindOf(value, options).kind);
+		if (written && before) { // brackets close by themselves
+			const { begin, text } = written, closed = closeItself(text, a - begin, before.slice(begin, begin + text.length + before.length - value.length), /\n/.test(text));
+			if (closed !== undefined) value = value.slice(0, begin) + closed + value.slice(begin + text.length);
+			if (closed?.startsWith("\n\n\\end", a - begin)) a = b = a + 1; // the line between \begin and \end
+		}
 		editor.input(value, a, b);
 		setSelected([a, b]);
 		if (a !== b) return setMenu(null);
-		const line = value.slice(0, a), is_written = value.length === (before?.length ?? 0) + 1;
+		const line = value.slice(0, a), is_written = value.length > (before?.length ?? 0);
 		const { kind } = kindOf(value, options);
-		const formula = kind === "math" || formulaAt(value, a);
-		const command = formula && line.match(/\\([a-zA-Z]{1,12})$/);
+		const command = (kind === "math" || formulaAt(value, a)) && line.match(/\\([a-zA-Z]{1,12})$/);
 		if (command) return follow({ type: "command", query: command[1] }, a);
 		if (["code", "math", "html"].includes(kind)) return setMenu(null);
 		const name = names?.size && line.match(/\[\[([\w$.]{0,40})$/);
@@ -419,13 +439,16 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 
 		const is_mono = ["code", "math", "html", "table"].includes(kind.kind);
 		const tag = kind.kind === "heading" ? `h${Math.min(6, (block?.level ?? 1) + shift)}` : kind.kind === "paragraph" ? "p" : kind.kind === "quote" ? "blockquote" : "div";
-		const formula = kind.kind === "math" ? { begin: 0, text: value.replace(/^\s*\$\$|\$\$\s*$/g, "") } : has_marks && options.math && begin === end ? formulaAt(value, begin) : undefined;
 		return <>
 			<Source key={`${active.id} ${tag}`} as={tag} value={value} html={htmlOf(decorate(value, kind.kind, options))} selection={menu?.is_focused ? undefined : selection} label={LABELS[kind.kind]} spellCheck={is_mono ? false : undefined}
 				className={`${kind.kind}-source${is_mono ? " is-mono" : ""}${kind.kind === "note" ? ` note ${block?.kind ?? ""}` : ""}`} placeholder={chunks.length < 2 ? placeholder : "Write, or press / for more"}
-				onInput={type} onCaret={onCaret} onEnter={is_soft => editor.enter(is_soft)} onBackspace={() => editor.backspace()} onDelete={() => editor.deleteForward()}
+				onInput={type} onCaret={onCaret} onEnter={is_soft => {
+					const at = editor.active.selection[0] - (formula?.begin ?? 0); // the caret can be newer than what is drawn
+					if (!is_soft && kind.kind === "math" && tableAt(formula.text, at) && /^\s*(?:\\\\|\\end\b)/.test(formula.text.slice(at))) return changeFormula(...addRow(formula.text, at));
+					editor.enter(is_soft);
+				}} onBackspace={() => editor.backspace()} onDelete={() => editor.deleteForward()}
 				onWrap={has_marks ? wrap : undefined} onUndo={is_redo => { is_redo ? editor.redo() : editor.undo(); }} onPaste={paste} onKeyDown={press}/>
-			{formula && <FormulaTools formula={formula.text} is_block={kind.kind === "math"} drawMath={drawMath} onInsert={x => template(x)}/>}
+			{formula && <FormulaTools formula={formula.text} at={begin - formula.begin} is_block={kind.kind === "math"} drawMath={drawMath} onInsert={x => template(x)} onChange={changeFormula}/>}
 		</>;
 	};
 	const Handle = ({ id }) => <div className="handle">
@@ -478,7 +501,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 			{!is_short && <Tool icon="strike" label="Crossed out" keys={keysOf("Ctrl+Shift+X")} onClick={() => wrap("~~")}/>}
 			<Tool icon="code" label="Code" keys={keysOf("Ctrl+E")} onClick={() => wrap("`")}/>
 			<Tool icon="link" label="Link" keys={keysOf("Ctrl+K")} onClick={link}/>
-			{options.math && <Tool icon="formula" label="Formula" keys={keysOf("Ctrl+M")} onClick={() => wrap("$")}/>}
+			{options.math && <Tool icon="formula" label="Formula" keys={keysOf("Ctrl+M")} onClick={() => wrap("$", "$", "x")}/>}
 			{!is_short && onAsk && <Tool icon="assistant" label="Ask the assistant" onClick={() => { const { value, selection: [a, b] } = editor.active; onAsk(value.slice(a, b)); }}/>}
 			{!is_short && <Tool icon="turn" label="Turn into" onClick={() => openMenu({ type: "turn", is_focused: false, at: rectAt(source(), ...editor.active.selection) }, active.id)}/>}
 		</>;

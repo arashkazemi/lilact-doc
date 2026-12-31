@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readDoc, search, searchItems } from "../src/index.js";
+import { readCode, readDoc, search, searchItems } from "../src/index.js";
 
 const read = (files, options) => {
 	files = typeof files === "string" ? { "a.tsx": files } : files;
@@ -126,4 +126,16 @@ test("the components of a package that only has its types", () => {
 	const x = only({ "a.d.ts": "/** A box. */\nexport declare const Box: React.ForwardRefExoticComponent<{ /** How large it is. */ size?: number } & React.RefAttributes<HTMLElement>>;" });
 	assert.equal(x.kind, "component");
 	assert.deepEqual(x.signatures[0].params[0].members.map(x => [x.name, x.type, x.description]), [["size", "number", "How large it is."]]);
+});
+
+test("the description can be after a tag that is alone", () => {
+	const [{ entries: [x] }] = readCode({ entries: ["a.js"], resolver: x => x === "a.js" ? "/**\n * @class\n * One.\n *\n * Two.\n * @example\n * new A\n */\nexport class A {}" : undefined });
+	assert.deepEqual([x.text, x.examples.length], ["One.\n\nTwo.", 1]);
+});
+
+test("a second name of a function, and other names of parameters", () => {
+	const [module] = readCode({ entries: ["a.js"], resolver: x => x === "a.js" ? "/**\n * One.\n * @param {string} a - The a.\n * @returns {string} All.\n */\nexport function one(a) {}\n\n/** The same as one. */\nexport const two = one;\n\n/**\n * @param props\n * @param props.aria-label - The label.\n */\nexport function Three({ \"aria-label\": label, _own }) { return <b/>; }" : undefined });
+	const { two, Three } = Object.fromEntries(module.entries.map(x => [x.name, x]));
+	assert.deepEqual([two.text, two.signatures[0].params[0].description, two.signatures[0].returns], ["The same as one.", "The a.", "string"]);
+	assert.deepEqual(Three.signatures[0].params[0].members.map(x => [x.name, x.description]), [["aria-label", "The label."]]);
 });

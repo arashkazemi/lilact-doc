@@ -60,6 +60,6 @@ export interface ProjectFiles {
 }
 export function openFiles(folder: string): ProjectFiles;
 /** Shows the files to this computer. With `files`, the pages can change the project. */
-export function serve(getFiles: () => Map<string, SiteFile>, port?: number, files?: ProjectFiles, onChange?: (path: string) => void | Promise<void>): Promise<{ address: string; reload(): void; close(): void }>;
+export function serve(getFiles: () => Map<string, SiteFile>, port?: number, files?: ProjectFiles, onChange?: (path: string) => void | Promise<void>, onToken?: (token: string) => void): Promise<{ address: string; readonly token?: string; reload(): void; close(): void }>;
 /** Calls a function after the files of a folder are changed. */
 export function watch(root: string, out: string, callback: () => void): (() => void) & { skip(): void };

@@ -125,6 +125,14 @@ test("the imports of the examples, when the files are given by hand", () => {
 	assert.deepEqual(wrongOf({ "lilact-doc.json": { entryPoints: ["src/one.js"] } }), found);
 });
 
+test("the first page is as it is written", () => {
+	const mainOf = (files, name = "index.html") => make(folder(files)).files.get(name).match(/<article[^]*<\/article>/)[0];
+	assert.doesNotMatch(mainOf({ "README.md": "### A\n\nb\n" }), /<h1/);
+	assert.equal(mainOf({ "README.md": "# A\n\nb\n" }).match(/<h1/g).length, 1);
+	assert.match(mainOf({ "README.md": "# A", "docs/other.md": "b" }, "other.html"), /<h1[^>]*>other/i);
+	assert.match(mainOf({ "README.md": "# A", "package.json": { name: "a", main: "a.js" }, "a.js": "/**\n * A.\n * @param {string} b - c\n * @param d - e\n */\nexport function f(b, d) {}" }, "api/a.html"), /string[^]*?required[^]*>d<(?:(?!required)[^])*$/);
+});
+
 test("own templates and styles", () => {
 	const root = folder({
 		"README.md": "# Hi",

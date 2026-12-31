@@ -84,6 +84,7 @@ class App {
 			};
 			listen();
 		}
+		if (this.files.place?.key) await this.unlock(this.files.place.key).catch(() => {}); // it can be from an older run
 		addEventListener("online", () => this.files.send());
 		addEventListener("focus", () => { if (this.files.place?.kind === "folder" && this.region) this.files.look(this.region.place.path); });
 		addEventListener("pagehide", () => this.region?.save.now());
@@ -406,8 +407,19 @@ class App {
 		this.openRegion(element, event);
 	}
 
+	/** Takes the token of the server. What waits here is sent then. */
+	async unlock(key) {
+		await this.files.place.unlock(key.trim());
+		if (this.files.drafts.size) await this.files.send().then(() => this.saved());
+		this.tell();
+	}
+
 	async openRegion(element, event) {
 		if (!element) return;
+		if (this.kind === "server" && !this.files.place.key && !this.was_asked) { // before something is written
+			this.was_asked = true;
+			return this.set({ dialog: "token", afterDialog: () => this.openRegion(element, event) });
+		}
 		await this.leave();
 		if (!element.isConnected) return; // the page was made again
 		const place = JSON.parse(element.dataset.place);
@@ -593,14 +605,14 @@ function showLive(element) {
 /* What is in the page around the text */
 
 const STATES = {
-	saved: ["Saved"], saving: ["Saving"], kept: ["Kept in this browser"], away: ["Kept here until the server is back"], conflict: ["Changed at two places"], refused: ["Not saved"],
+	saved: ["Saved"], saving: ["Saving"], kept: ["Kept in this browser"], away: ["Kept here until the server is back"], conflict: ["Changed at two places"], refused: ["Not saved"], locked: ["Not saved, as the token is needed"],
 };
 
 function Tools() {
 	useSyncExternalStore(app.subscribe, () => app.version, () => app.version);
 	const { files, is_editing, kind } = app, [menu, setMenu] = useState();
 	const own_state = files.state === "saved" && files.shown.size && files.place?.kind !== "folder" ? "kept" : files.state;
-	const [state] = STATES[own_state], has_problem = own_state === "conflict" || own_state === "refused";
+	const [state] = STATES[own_state], has_problem = /^(?:conflict|refused|locked)$/.test(own_state);
 	const is_file = Boolean(html.dataset.path);
 	const items = [
 		{ id: "panel", title: app.index.problems?.length ? `What is missing: ${app.index.problems.filter(x => !x.is_minor).length}` : "What is missing", icon: "tasks", run: () => app.setPanel(true) },
@@ -617,7 +629,7 @@ function Tools() {
 	const [chosen, setChosen] = useState(0);
 	const say = own_state === "saved" && !is_editing ? "" : state;
 	return <>
-		<button type="button" className={`edit-state${has_problem ? " is-problem" : ""}`} data-keep-open hidden={!say} onClick={() => app.set({ dialog: own_state === "conflict" ? "conflict" : "state" })} aria-live="polite">{say}</button>
+		<button type="button" className={`edit-state${has_problem ? " is-problem" : ""}`} data-keep-open hidden={!say} onClick={() => app.set({ dialog: own_state === "conflict" ? "conflict" : own_state === "locked" ? "token" : "state" })} aria-live="polite">{say}</button>
 		<button type="button" className="edit-toggle" data-keep-open aria-pressed={is_editing} onClick={() => app.setEditing(!is_editing)}><Icon name={is_editing ? "done" : "pen"}/>{is_editing ? "Done" : "Edit"}</button>
 		{app.options.assistant && <button type="button" className="round assistant-button" data-keep-open aria-label="Assistant" title="Assistant" aria-pressed={Boolean(app.has_panel)} onClick={() => app.setPanel(!app.has_panel)}><Icon name="assistant"/>{app.proposals.size > 0 && <small>{app.proposals.size}</small>}</button>}
 		<button type="button" className="round" data-keep-open aria-label="More" aria-haspopup="true" onClick={event => { const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect(); setChosen(0); setMenu({ left: right - 270, top, bottom }); }}><Dots/></button>
@@ -634,11 +646,11 @@ async function openFolder() {
 function Dialogs() {
 	useSyncExternalStore(app.subscribe, () => app.version, () => app.version);
 	const ref = useRef(null), { dialog, problem } = app;
-	const [message, setMessage] = useState(), close = () => { setMessage(); app.set({ dialog: null }); };
+	const [message, setMessage] = useState(), close = () => { const { afterDialog } = app; setMessage(); app.set({ dialog: null, afterDialog: undefined }); afterDialog?.(); };
 	useEffect(() => { if (dialog) ref.current?.showModal(); }, [dialog]);
-	const act = action => async event => { event.preventDefault(); setMessage(); try { if (await action(Object.fromEntries(new FormData(event.currentTarget)), event) !== false) close(); } catch (error) { setMessage(error.message); } };
+	const act = action => async event => { event.preventDefault(); setMessage(); try { if (await action(Object.fromEntries(new FormData(event.currentTarget.form ?? event.currentTarget)), event) !== false) close(); } catch (error) { setMessage(error.message); } };
 	const { has_panel } = app;
-	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State }[dialog];
+	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State, token: Token }[dialog];
 	return <>
 		{has_panel && <Panel app={app}/>}
 		{View && <dialog ref={ref} className="edit-dialog" data-keep-open onClose={close} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
@@ -649,7 +661,7 @@ function Dialogs() {
 	</>;
 }
 
-const Buttons = ({ name, close, is_removing }) => <footer><button type="button" onClick={close}>Cancel</button><button className={is_removing ? "main is-removing" : "main"}>{name}</button></footer>;
+const Buttons = ({ name, close, is_removing, children }) => <footer>{children}<button type="button" onClick={close}>Cancel</button><button className={is_removing ? "main is-removing" : "main"}>{name}</button></footer>;
 
 function NewPage({ act, close }) {
 	const { pages, modules } = app.index;
@@ -696,6 +708,17 @@ const RemovePage = ({ act, close }) => <form onSubmit={act(() => app.removePage(
 	<p>The file <code>{html.dataset.path}</code> is removed. Links to it from other pages stay as they are.</p>
 	<Buttons name="Remove" close={close} is_removing/>
 </form>;
+
+function Token({ act, close }) {
+	const [is_new, setIsNew] = useState(false);
+	return <form onSubmit={act(({ token }) => app.unlock(token))}>
+		<h2>The token for saving</h2>
+		<p>The command line shows it, where <code>lilact-doc --edit</code> is running. Every start has a new one.{!app.files.place.key && " Without it, what you write only stays in this browser."}</p>
+		<label>Token<input name="token" className="is-code" required autoFocus autoComplete="off" spellCheck="false"/></label>
+		{is_new && <p role="status">A new one is in the command line now. The older one isn't accepted anymore.</p>}
+		<Buttons name="Use it" close={close}><button type="button" onClick={act(async () => { await app.files.place.renew(); setIsNew(true); return false; })}>Print a new one</button></Buttons>
+	</form>;
+}
 
 const Discard = ({ act, close }) => <form onSubmit={act(async () => { app.region?.remove(); app.region = undefined; await app.files.discard(); await app.forget(); location.reload(); })}>
 	<h2>Undo all the changes?</h2>

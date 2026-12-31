@@ -1,5 +1,16 @@
 # Changes
 
+## 0.3.2
+
+- **Moving blocks loses nothing anymore.** If a line of `---` came to the beginning of a page, like after moving the first heading of a README, all until the next `---` was taken for the properties of the page and disappeared. Two lists or two codes that come beside each other also stay two.
+- **Much more help for formulas.** Signs are found by their meaning, like "less or equal". Tab goes to the next empty place, brackets close by themselves, matrices get rows and columns by a button, mistakes are told in plain words and can often be corrected by a button, and there are whole formulas to begin with. Formulas of LaTeX papers can be pasted.
+- **Saving needs a token** that only the command line shows, with `--edit`. The address that it shows has it already. A new one can be printed from the page.
+- The first page is shown as the README is. The name of the project isn't added as a title anymore, so write it there, like `# My project`.
+- The live examples didn't run in Safari since 0.3.0.
+- "required" is only shown for a parameter if the code or its comment tells its type, as otherwise nobody knows it.
+- A function with a second name, like `export const createElement = createComponent`, takes the descriptions of its parameters from the first one. Names like `aria-label` can be described, and a description can come after a tag that is alone, like `@class`.
+- The drawn signs were missing in the list that comes after `\`.
+
 ## 0.3.1
 
 - An example needs no imports for the hooks and for what your package exports, and the inside of a component is enough, like `const [n, set] = useState(0); return <b>{n}</b>`. Many READMEs are written like this.

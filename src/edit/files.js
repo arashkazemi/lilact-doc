@@ -26,18 +26,30 @@ export const ask = async (store, mode, action) => {
 /** The files behind the server of `--edit`. */
 export class ServerFiles {
 	kind = "server";
-	constructor(root, token) { Object.assign(this, { root, token }); }
+	/** `token` is the one of the page, and `key` the one that the person gives, for saving. */
+	constructor(root, token) { Object.assign(this, { root, token, name: `lilact-doc-token:${root}` }); try { this.key = localStorage.getItem(this.name) ?? undefined; } catch { /* it isn't allowed */ } }
 
-	async #ask(action, options, is_again) {
-		const response = await fetch(new URL("lilact-doc-api", this.root), { method: "POST", headers: { "x-lilact-doc": this.token, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...options }) });
+	/** Takes the token that the command line shows. */
+	async unlock(key) {
+		await this.#ask("unlock", { key });
+		this.key = key;
+		try { localStorage.setItem(this.name, key); } catch { /* as above */ }
+	}
+
+	/** Lets the command line show a new one. */
+	async renew() { await this.#ask("renew", {}); this.key = undefined; }
+
+	async #ask(action, { key = this.key, ...options }, is_again) {
+		const response = await fetch(new URL("lilact-doc-api", this.root), { method: "POST", headers: { "x-lilact-doc": this.token, ...key && { "x-lilact-doc-token": encodeURIComponent(key) }, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...options }) });
 		const result = await response.json();
 		if (result.is_old && !is_again) { // the server was started again
 			const page = await (await fetch(this.root, { cache: "reload" })).text();
 			const token = page.match(/data-token="([^"]+)"/)?.[1];
-			if (token && token !== this.token) { this.token = token; return this.#ask(action, options, true); }
+			if (token && token !== this.token) { this.token = token; return this.#ask(action, { key, ...options }, true); }
 		}
 		if (response.status === 409 && "text" in result) return { theirs: result.text ?? undefined };
-		if (!response.ok) throw Object.assign(new Error(result.error), { is_refused: true });
+		if (result.is_locked) this.key = undefined;
+		if (!response.ok) throw Object.assign(new Error(result.error), { is_refused: true, is_locked: result.is_locked });
 		return result;
 	}
 	async read(path) { return (await this.#ask("read", { path })).text ?? undefined; }
@@ -100,7 +112,7 @@ export class Files {
 	/** All that is changed since the site was made, for drawing it again here. */
 	shown = new Map;
 	conflicts = new Map; // the path, and `{ theirs }`
-	state = "saved"; // or "saving", "kept", "away", "conflict", "refused"
+	state = "saved"; // or "saving", "kept", "away", "conflict", "refused", "locked"
 	#known = new Map; // how the files are at their place, as far as it is known
 	#sent = new Map; // what was sent last, as the answer can be lost
 	#listeners = new Set;
@@ -201,7 +213,8 @@ export class Files {
 				result = draft.blob ? { path: await this.place.add(path, draft.blob) } : draft.text === undefined ? await this.place.remove(path, draft.base) : (this.#sent.set(path, draft.text), await this.place.write(path, draft.text, draft.base));
 			}
 			catch (error) {
-				if (error.is_refused || error.name === "NotAllowedError") { this.#set("refused", error.message); return; }
+				if (error.is_refused) is_sent ? this.#sent.set(path, is_sent.text) : this.#sent.delete(path); // it wasn't taken
+				if (error.is_refused || error.name === "NotAllowedError") { this.#set(error.is_locked ? "locked" : "refused", error.message); return; }
 				return this.#set("away");
 			}
 			if (!("theirs" in result)) {

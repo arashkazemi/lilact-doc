@@ -53,7 +53,8 @@ async function startServer(folder, port = 0) {
 		child.stdout.on("data", x => { output += x; const found = output.match(/http:\S+/)?.[0]; if (found) resolve(found); });
 		child.on("exit", () => reject(new Error(output)));
 	});
-	return { url, port: Number(new URL(url).port), stop: () => new Promise(resolve => { child.removeAllListeners("exit"); child.on("exit", resolve); child.kill(); }) };
+	const token = () => output.match(/\b[0-9a-f]{32}\b(?![^]*\b[0-9a-f]{32}\b)/)[0]; // the last one
+	return { url: url.split("#")[0], begin: url, token, port: Number(new URL(url).port), stop: () => new Promise(resolve => { child.removeAllListeners("exit"); child.on("exit", resolve); child.kill(); }) };
 }
 async function withProject(run) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
@@ -134,11 +135,35 @@ const TESTS = {
 		await page.getByRole("option", { name: "Formula" }).waitFor();
 		await press("Enter");
 		await type("\\fr");
-		await page.getByRole("option", { name: "frac" }).waitFor();
+		await page.getByRole("option", { name: "frac fraction" }).waitFor();
 		await press("Enter");
 		await type("1");
 		await is(`${TEXT.replace("The end.", "The [end](https://a.b).")}\n$$\n\\frac{1}{}\n$$\n`);
 		await page.locator(".formula-result .katex").waitFor();
+	},
+	async "help with formulas"(page) {
+		const { type, press } = await component(page);
+		const formula = async x => { const text = () => page.locator(".math-source").innerText(); await until(async () => (await text()).replace(/\n+/g, "\n") === `$$\n${x}\n$$`, `it is ${x}`).catch(async () => assert.equal(await text(), x)); };
+		await page.getByText("The end.").click();
+		await press("End", "Enter");
+		await type("/for");
+		await press("Enter");
+		await type("\\frac{1");
+		await press("Tab");
+		await type("{2");
+		await press("Tab");
+		await type(" + \\alfa");
+		await page.getByRole("button", { name: "Correct it: \\alpha" }).click();
+		await formula("\\frac{1}{2} + \\alpha");
+		await page.getByRole("searchbox").fill("less or equal");
+		await press("Enter");
+		await type("\\begin{cases}a");
+		await press("Enter");
+		await type("b");
+		await formula("\\frac{1}{2} + \\alpha\\leq \\begin{cases}\na \\\\\nb\n\\end{cases}");
+		await page.getByRole("button", { name: "Add a column" }).click();
+		await type("c");
+		await formula("\\frac{1}{2} + \\alpha\\leq \\begin{cases}\na &  \\\\\nb & c\n\\end{cases}");
 	},
 	async "tables and tasks"(page) {
 		const { type, press, is } = await component(page);
@@ -224,8 +249,8 @@ const TESTS = {
 	},
 
 	async "--edit: pages"(page) {
-		await withProject(async ({ url, read, write }) => {
-			await page.goto(`${url}start.html`);
+		await withProject(async ({ url, token, read, write }) => {
+			await page.goto(`${url}start.html#token=${token()}`);
 			await page.locator(".edit-box p").first().click();
 			await page.keyboard.press("Home");
 			await page.keyboard.type("Mine. ");
@@ -257,10 +282,10 @@ const TESTS = {
 		});
 	},
 	async "--edit: the comments of the code"(page) {
-		await withProject(async ({ url, read, write }) => {
+		await withProject(async ({ url, token, read, write }) => {
 			const before = read("src/Button.tsx");
 			write("src/hooks.ts", read("src/hooks.ts").replace(/\/\*\* Joins.*\n/, ""));
-			await page.goto(`${url}api/Button.html`);
+			await page.goto(`${url}api/Button.html#token=${token()}`);
 			await page.locator(".edit-toggle", { hasText: "Done" }).waitFor();
 			await page.locator("#Button .editable-text p").first().click();
 			await page.locator("#Button .source-text").first().waitFor();
@@ -285,11 +310,37 @@ const TESTS = {
 			assert.match(read("src/hooks.ts"), new RegExp(`/\\*\\* New words\\. \\*/\\n.*\\b${name}\\b`));
 		});
 	},
+	async "--edit: the token"(page) {
+		await withProject(async ({ url, token, read }) => {
+			const text = read("docs/01-start.md"), old = token();
+			await page.goto(`${url}start.html`);
+			await page.getByLabel("Token").fill("0".repeat(32));
+			await page.keyboard.press("Enter");
+			await page.locator("dialog .problem", { hasText: "needs the token" }).waitFor();
+			await page.getByRole("button", { name: "Cancel" }).click(); // writing is still possible
+			await page.locator(".edit-box p").first().click();
+			await page.keyboard.type("Hey ");
+			await page.locator(".edit-state", { hasText: "the token is needed" }).click();
+			assert.equal(read("docs/01-start.md"), text);
+			await page.getByRole("button", { name: "Print a new one" }).click();
+			await page.getByText("A new one is in the command line").waitFor();
+			await until(() => token() !== old, "it is printed");
+			assert.ok(!(await page.content()).includes(token()));
+			await page.getByLabel("Token").fill(token());
+			await page.keyboard.press("Enter");
+			await until(() => read("docs/01-start.md").includes("Hey "), "it is saved");
+			const second = await page.context().newPage(); // it is kept for the other pages
+			await second.goto(`${url}start.html`);
+			await second.locator("article p").first().click();
+			await second.locator(".edit-box").waitFor();
+			await second.close();
+		});
+	},
 	async "--edit: an empty folder, and a server that goes away"(page, name) {
 		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-")), read = x => fs.existsSync(path.join(folder, x)) ? fs.readFileSync(path.join(folder, x), "utf8") : undefined;
 		let started = await startServer(folder);
 		try {
-			await page.goto(started.url);
+			await page.goto(started.begin);
 			await page.locator(".after").click();
 			await page.keyboard.type("Hello");
 			await until(() => read("README.md") === "Hello\n" || read("README.md") === "Hello", "the first page is written");
@@ -297,13 +348,16 @@ const TESTS = {
 			await page.keyboard.type(" world");
 			await page.locator(".edit-state", { hasText: "Kept here until the server is back" }).waitFor();
 			started = await startServer(folder, started.port);
+			await page.locator(".edit-state", { hasText: "the token is needed" }).click({ timeout: 20000 }); // a new run has a new one
+			await page.getByLabel("Token").fill(started.token());
+			await page.keyboard.press("Enter");
 			await until(() => /^Hello world\n?$/.test(read("README.md")), "it is sent when the server is back", 20000);
 			await page.locator(".edit-state", { hasText: "Saved" }).waitFor();
 		}
 		finally { await started.stop(); fs.rmSync(folder, { recursive: true, force: true }); }
 	},
 	async "the examples are closed off from the page"(page) {
-		await withProject(async ({ url, write }) => {
+		await withProject(async ({ begin, url, write }) => {
 			write("docs/09-closed.md", `# Closed
 
 \`\`\`jsx live
@@ -330,7 +384,7 @@ export default () => {
 };
 \`\`\`
 `);
-			await page.goto(url);
+			await page.goto(begin);
 			await page.evaluate(() => { localStorage.setItem("secret", "key"); sessionStorage.setItem("secret", "key"); });
 			await page.goto(`${url}closed.html`);
 			const frame = page.frameLocator(".live iframe").first();
@@ -401,10 +455,10 @@ export default () => {
 			response.end(`data: ${JSON.stringify({ choices: [{ delta }], usage: { total_tokens: 100, cost: 0.01 } })}\n\ndata: [DONE]\n\n`);
 		});
 		await new Promise(resolve => provider.listen(0, resolve));
-		await withProject(async ({ url, read, write }) => {
+		await withProject(async ({ url, token, read, write }) => {
 			const open = () => page.getByRole("button", { name: "Assistant", exact: true }).click(), ask = page.getByLabel("What should be written?"), waiting = page.locator(".proposal-list li");
 			const act = async (title, action) => { await page.locator(".proposal-list").getByText(title, { exact: true }).click(); await page.locator(".proposal").getByRole("button", { name: action, exact: true }).click(); };
-			await page.goto(`${url}start.html`);
+			await page.goto(`${url}start.html#token=${token()}`);
 			await open();
 			await page.locator(".to-do").getByText("color has no description").waitFor();
 			await page.getByText("Use a key or another address").click();
@@ -469,7 +523,7 @@ export default () => {
 			await until(() => closed === 2, "closing the page ends the request");
 
 			// OpenRouter gives the key by itself
-			await page.goto(`${url}start.html`);
+			await page.goto(`${url}start.html#token=${token()}`);
 			await page.getByRole("button", { name: "Disconnect" }).click();
 			assert.equal(await page.evaluate(() => sessionStorage.getItem("lilact-doc-assistant")), null);
 			let login;

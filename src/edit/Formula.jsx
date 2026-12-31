@@ -1,39 +1,48 @@
 import Lilact from "lilact";
 import { Tool } from "./icons.jsx";
+import { addColumn, addRow, findSigns, mistakeIn, PALETTE, tableAt } from "./tex.js";
 
-const { useMemo, useState } = Lilact;
+const { useEffect, useMemo, useRef, useState } = Lilact;
 
-// The caret goes to the first |. If something is selected, it goes there instead.
-const PALETTE = {
-	Parts: ["\\frac{|}{}", "{}^{|}", "{}_{|}", "\\sqrt{|}", "\\sum_{|}^{}", "\\prod_{|}^{}", "\\int_{|}^{}", "\\lim_{| \\to }", "\\left( | \\right)", "\\begin{pmatrix} | & \\\\ & \\end{pmatrix}", "\\begin{cases} | & \\\\ & \\end{cases}", "\\vec{|}", "\\hat{|}", "\\bar{|}", "\\dot{|}", "\\text{|}", "\\mathbb{|}", "\\ce{|}"],
-	Greek: "alpha beta gamma delta epsilon zeta eta theta lambda mu nu xi pi rho sigma tau phi chi psi omega Gamma Delta Theta Lambda Pi Sigma Phi Psi Omega".split(" ").map(x => `\\${x} |`),
-	Signs: "times cdot div pm neq approx equiv leq geq ll gg sim propto infty partial nabla in notin subset subseteq cup cap emptyset forall exists neg land lor to mapsto Rightarrow Leftrightarrow langle rangle dots cdots degree".split(" ").map(x => `\\${x} |`),
-};
-const SHOWN = {
-	"\\frac{|}{}": "\\frac{a}{b}", "{}^{|}": "x^{n}", "{}_{|}": "x_{i}", "\\sqrt{|}": "\\sqrt{x}", "\\sum_{|}^{}": "\\textstyle\\sum", "\\prod_{|}^{}": "\\textstyle\\prod", "\\int_{|}^{}": "\\textstyle\\int", "\\lim_{| \\to }": "\\lim", "\\left( | \\right)": "(\\,)",
-	"\\begin{pmatrix} | & \\\\ & \\end{pmatrix}": "\\left(\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}\\right)", "\\begin{cases} | & \\\\ & \\end{cases}": "\\left\\{\\begin{smallmatrix}a\\\\b\\end{smallmatrix}\\right.", "\\vec{|}": "\\vec{a}", "\\hat{|}": "\\hat{a}", "\\bar{|}": "\\bar{a}", "\\dot{|}": "\\dot{a}", "\\text{|}": "\\text{text}", "\\mathbb{|}": "\\mathbb{R}", "\\ce{|}": "\\ce{H2O}",
-};
-const nameOf = x => x.match(/\\(?:begin\{)?([a-zA-Z]+)/)?.[1] ?? (x.includes("^") ? "power" : "index");
-
-/** What `\` offers while it is written. */
-export const COMMANDS = Object.values(PALETTE).flat().filter(x => x.startsWith("\\")).map(x => ({ name: nameOf(x), text: x, shown: SHOWN[x] ?? x.replace(" |", "") }));
-
-/** Puts a template into a text, and gives the new selection. */
-export function insertTemplate(value, a, b, template) {
-	const [before, after] = (template.startsWith("{}") && value.slice(0, a).trim() && !/[\s$({[]$/.test(value.slice(0, a)) ? template.slice(2) : template).split("|");
-	const inner = value.slice(a, b);
-	const next = inner && after.includes("{}") ? a + before.length + inner.length + after.indexOf("{}") + 1 : a + before.length + inner.length;
-	return [value.slice(0, a) + before + inner + after + value.slice(b), next, next];
-}
-
-/** The result of a formula, and what can be put into it. */
-export function FormulaTools({ formula, is_block, drawMath, onInsert }) {
-	const [group, setGroup] = useState("Parts");
-	const buttons = useMemo(() => PALETTE[group].map(x => ({ text: x, html: drawMath(SHOWN[x] ?? x.replace(" |", ""), false) })), [group, drawMath]);
+/**
+ * The result of a formula, what is wrong in it, and what can be put into it.
+ *
+ * @param {object} props
+ * @param {number} props.at - The caret in the formula.
+ * @param {(template: string) => void} props.onInsert
+ * @param {(formula: string, at?: number) => void} props.onChange - Gets the whole formula.
+ */
+export function FormulaTools({ formula, at, is_block, drawMath, onInsert, onChange }) {
+	const [group, setGroup] = useState("Usual"), [query, setQuery] = useState(""), [settled, setSettled] = useState(formula), good = useRef("");
+	const signs = query.trim() ? findSigns(query).slice(0, 40) : PALETTE[group];
+	const buttons = useMemo(() => signs.map(x => ({ ...x, html: drawMath(x.shown, false) })), [query, group, drawMath]);
 	const result = useMemo(() => formula.trim() ? drawMath(formula, is_block) : "", [formula, is_block, drawMath]);
+	const mistake = useMemo(() => result && mistakeIn(formula, result), [formula, result]);
+	useEffect(() => { // not in the middle of a word
+		const timeout = setTimeout(setSettled, 600, formula);
+		return () => clearTimeout(timeout);
+	}, [formula]);
+	if (!mistake) good.current = result;
+	const is_list = !query.trim() && group === "Examples";
+	const is_told = mistake && settled === formula, table = tableAt(formula, at);
+
 	return <div className="formula-tools">
-		{result && <div className="formula-result" dangerouslySetInnerHTML={{ __html: result }}/>}
-		<div className="strip" role="toolbar" aria-label="Formula">{Object.keys(PALETTE).map(x => <Tool key={x} label={x} aria-pressed={x === group} onClick={() => setGroup(x)}>{x}</Tool>)}</div>
-		<div className="palette">{buttons.map(({ text, html }) => <Tool key={text} label={nameOf(text)} onClick={() => onInsert(text)}><span dangerouslySetInnerHTML={{ __html: html }}/></Tool>)}</div>
+		{(mistake ? good.current || is_told : result) && <div className={mistake ? "formula-result is-older" : "formula-result"} dangerouslySetInnerHTML={{ __html: mistake ? good.current || result : result }}/>}
+		<p className="formula-mistake" role="status">{is_told && <>{mistake.message}{mistake.fix && <> <Tool label={`Correct it: ${mistake.name}`} onClick={() => onChange(mistake.fix)}>{/^\\/.test(mistake.name) ? <>Use <code>{mistake.name}</code></> : mistake.name}</Tool></>}</>}</p>
+		<div className="strip" role="toolbar" aria-label="Formula">
+			<input type="search" value={query} placeholder="Find a sign: arrow, less or equal…" aria-label="Find a sign by its meaning" autoComplete="off" spellCheck="false" onChange={event => setQuery(event.target.value)}
+				onKeyDown={event => {
+					event.stopPropagation();
+					if (event.key !== "Escape" && (event.key !== "Enter" || !buttons[0])) return;
+					event.preventDefault();
+					Lilact.flushSync(() => { setQuery(""); event.key === "Enter" ? onInsert(buttons[0].text) : onChange(formula, at); }); // the next key is for the formula
+				}}/>
+			{table && <><Tool label="Add a row" keys={is_block ? "Enter" : undefined} onClick={() => onChange(...addRow(formula, at))}>+ Row</Tool><Tool label="Add a column" onClick={() => onChange(...addColumn(formula, at))}>+ Column</Tool></>}
+			{Object.keys(PALETTE).map(x => <Tool key={x} label={x} aria-pressed={!query.trim() && x === group} onClick={() => { setQuery(""); setGroup(x); }}>{x}</Tool>)}
+		</div>
+		<div className={is_list ? "palette is-list" : "palette"}>
+			{buttons.map(x => <Tool key={x.text} label={x.is_whole ? x.words : `${x.words}${/^\\/.test(x.text) ? `  \\${x.name}` : ""}`} onClick={() => { setQuery(""); onInsert(x.text); }}><span dangerouslySetInnerHTML={{ __html: x.html }}/>{is_list && <small>{x.words}</small>}</Tool>)}
+			{!buttons.length && <p>Nothing has this meaning. Most signs also have a name, like <code>\alpha</code>.</p>}
+		</div>
 	</div>;
 }

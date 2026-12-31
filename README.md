@@ -59,20 +59,34 @@ A folder that has no code is fine too. All of its Markdown files become a site, 
 npx lilact-doc --edit
 ```
 
-It opens the site for writing. You write in the finished page, and only the part where you are shows its Markdown. Everything is saved into the files of your project while you write.
+It shows an address, like `http://localhost:4400/#token=…`. Open that one: it also has the [token](#the-token) that saving needs.
+
+The site is now open for writing. You write in the finished page, and only the part where you are shows its Markdown. Everything is saved into the files of your project while you write.
 
 ![Writing a text and a formula, and the same page on a phone](pictures/editor.png)
 
 - **Click on a text and write.** Everything else fades away until you move the mouse.
 - **Press `/`** for a list of what can be added: headings, lists, notes, codes, live examples, tables, formulas and pictures. You can also write the Markdown, like `#` or `-`.
 - **Select a text** for making it bold, a link, a code or a formula.
-- **Formulas** show their result while you write them, with buttons for the usual parts. `\` offers the names, like `\frac` and `\alpha`.
+- **Formulas** show their result while you write them, and you don't have to know LaTeX. See [Writing formulas](#writing-formulas).
 - **Tables** are edited in their cells. <kbd>Tab</kbd> goes to the next one, and makes a new row at the end. A part of a spreadsheet can be pasted.
 - **Pictures** can be dropped or pasted. They are kept in `docs/pictures`.
 - **What you paste** from a page or from a text editor becomes Markdown.
 - **`[[`** offers the names of your code, and makes a link of the one you choose.
 
 The button <kbd>⋯</kbd> has the rest: a new page, the name, the order and the file of the page, and removing it. *Done* shows the page as the readers see it.
+
+### Writing formulas
+
+Press `/` and choose *Formula*, or <kbd>Ctrl M</kbd> inside of a text. Below the formula is its result, and what can be put into it:
+
+- **Find a sign by its meaning.** Write `less or equal`, `root` or `real numbers` into the field, and press <kbd>Enter</kbd>. All the signs are also in groups, like *Calculus*, *Greek* and *Chemistry*. *Examples* has whole formulas to begin with.
+- **`\` offers the names while you write**, like `\frac` and `\alpha`. A meaning works there too: `\root` gives `\sqrt{}`.
+- <kbd>Tab</kbd> goes to the next empty place, like from the upper part of a fraction to the lower one, and then out of it. <kbd>Shift Tab</kbd> goes back. If something is selected, it goes into the part that you choose.
+- **What you open is closed by itself**: `{`, `\left(` and `\begin{cases}`.
+- **Matrices** and formulas with several lines get a new row by <kbd>Enter</kbd> at the end of a row, or by *+ Row* and *+ Column*.
+- **A mistake is told in plain words**, like *\alfa isn't known*, and often there is a button that corrects it. The last good result stays until then.
+- **From a paper.** If you paste a text that has `\( \)`, `\[ \]`, `\begin{equation}` or `\begin{align}`, they become formulas.
 
 ### The comments of the code
 
@@ -90,7 +104,7 @@ Only the text inside `/** */` is changed. The code, the style of the comment and
 |---|---|
 | <kbd>/</kbd> | adds something |
 | <kbd>Enter</kbd>, <kbd>Shift Enter</kbd> | a new paragraph, or a new line |
-| <kbd>Tab</kbd>, <kbd>Shift Tab</kbd> | moves an item of a list in or out |
+| <kbd>Tab</kbd>, <kbd>Shift Tab</kbd> | moves an item of a list in or out. In a formula, goes to the next empty place |
 | <kbd>Ctrl B</kbd> <kbd>Ctrl I</kbd> <kbd>Ctrl E</kbd> <kbd>Ctrl K</kbd> <kbd>Ctrl M</kbd> | bold, italic, code, link, formula |
 | <kbd>Ctrl Alt 1</kbd> to <kbd>6</kbd>, <kbd>0</kbd> | a heading, or a usual text |
 | <kbd>Alt ↑</kbd> <kbd>Alt ↓</kbd> | moves the paragraph. The handle beside it can also be dragged |
@@ -106,6 +120,19 @@ You can use your code editor at the same time. If a file is changed there, the p
 
 If the server is stopped, you can go on writing. The texts wait in the browser, and are saved when the server is back.
 
+### The token
+
+Everything that is saved needs a token, so another program or another user of your computer can't change your files through the server. The command shows a new one at every start:
+
+```
+  http://localhost:4400/#token=5b0c…
+
+  Saving needs this token. The address above has it already.
+  5b0c…
+```
+
+If you open the site without it, the page asks for it. *Print a new one* in that window shows a new token in the command line, and then the older one isn't accepted anymore. Without the token you can still write, but it only stays in your browser until you give it. The token is kept in the browser, so other tabs have it too, and it is never in the pages or in what the server answers.
+
 ### Only for writing
 
 It also works alone, in any folder. In an empty one, it begins with a new `README.md`:
@@ -115,7 +142,7 @@ mkdir notes && cd notes
 npx lilact-doc --edit
 ```
 
-The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, and only for its own pages. See also [what keeps it safe](#what-keeps-it-safe).
+The server can only be reached from your computer. It only reads and writes Markdown files, pictures and the comments of the code, only in this folder, only for its own pages, and only with the [token](#the-token). See also [what keeps it safe](#what-keeps-it-safe).
 
 ## The assistant
 
@@ -210,7 +237,7 @@ With `"editor": true` in the [options](#options), the site itself can be edited,
 - **write it into the project**, by choosing its folder on their computer. This needs Chrome or Edge, and not on a phone.
 - **download the changed files** as a ZIP, in all the browsers.
 
-It is turned off without this option, and then nothing of it is in your site. The editor is about 170 KB, or 240 KB with Lilact, and it is only loaded when somebody presses the pen. The site also has the sources of your pages and of the code that is documented, because the pages are made from them again. So don't use it if your code is private. To work in all the browsers, the site has to come from an address with `https`.
+It is turned off without this option, and then nothing of it is in your site. The editor is about 190 KB, or 260 KB with Lilact, and it is only loaded when somebody presses the pen. The site also has the sources of your pages and of the code that is documented, because the pages are made from them again. So don't use it if your code is private. To work in all the browsers, the site has to come from an address with `https`.
 
 ## Writing pages
 
@@ -225,7 +252,7 @@ docs/
     testing.md
 ```
 
-The numbers are for the order, and don't appear anywhere. The title is the first heading. You can also set these at the beginning of a page, and each one can be left out:
+The numbers are for the order, and don't appear anywhere. The title is the first heading. The first page is shown exactly as your `README.md` is, so its title is the one that is written there. You can also set these at the beginning of a page, and each one can be left out:
 
 ```md
 ---
@@ -582,7 +609,7 @@ pages[0].headings; // [{ id: "install", text: "Install", level: 2 }]
 
 `checkDoc(doc)` gives what isn't described and what is wrong, with its place, as `{ problems, described, count }`.
 
-`npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange)` of `lilact-doc/node`.
+`npx lilact-doc --edit` is also a function: `serve(getFiles, port, openFiles(folder), onChange, onToken)` of `lilact-doc/node`. It gives the `address` and the `token`, and `onToken` shows a new one if the page asks for it.
 
 ### The assistant in your own program
 

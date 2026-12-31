@@ -94,8 +94,8 @@ try {
 			catch (error) { console.error(`  ! ${error.message}`); }
 		};
 		const watcher = watch(project.root, project.out, again);
-		const server = await serve(() => files, Number(port ?? 4400), is_editing ? openFiles(project.root) : undefined, () => { again(); watcher.skip(); });
-		console.log(`\n  ${summary}\n  ${server.address}\n`);
+		const server = await serve(() => files, Number(port ?? 4400), is_editing ? openFiles(project.root) : undefined, () => { again(); watcher.skip(); }, token => console.log(`\n  A new token for saving. The older one isn't accepted anymore.\n  ${token}\n`));
+		console.log(`\n  ${summary}\n  ${server.address}${server.token ? `#token=${server.token}\n\n  Saving needs this token. The address above has it already.\n  ${server.token}` : ""}\n`);
 	}
 }
 catch (error) {

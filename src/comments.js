@@ -48,7 +48,7 @@ function takeBraces(text) {
 
 function parseParam(text) {
 	const [type, rest] = takeBraces(text);
-	const [, bracket, name, value, plain, description = ""] = rest.match(/^(?:(\[)\s*([\w$.[\]]+?)\s*(?:=\s*([^]*?))?\](?=\s|$)|([\w$.[\]]+))\s*(?:-\s*)?([^]*)$/) ?? [];
+	const [, bracket, name, value, plain, description = ""] = rest.match(/^(?:(\[)\s*([\w$.[\]]+?(?:-[\w$]+)*)\s*(?:=\s*([^]*?))?\](?=\s|$)|([\w$.[\]]+(?:-[\w$]+)*))\s*(?:-\s*)?([^]*)$/) ?? [];
 	return { name: name ?? plain ?? "", type: type.replace(/=$/, ""), optional: Boolean(bracket) || type.endsWith("=") || undefined, default: value?.trim(), description: description.trim() };
 }
 
@@ -58,6 +58,7 @@ const parseTyped = text => {
 };
 
 // The text that is after these belongs to the comment, and not to them
+const ALONE = /^(?:class|constructor|function|func|method|component|hook|public|private|protected|static|readonly|async|abstract|virtual|override|global|inner|instance|export|interface|internal|ignore|hidden)$/;
 const SHORT = new Set("class extends implements constructor constructs namespace name memberof kind function method abstract async public readonly static override module type access ignore deprecated since version author category enum interface event global instance inner mixin".split(" "));
 
 const NAMES = { return: "returns", arg: "param", argument: "param", prop: "property", virtual: "abstract", exception: "throws", description: "remarks", desc: "remarks", fileoverview: "module", overview: "module", file: "module", packageDocumentation: "module", typeParam: "template", hidden: "ignore", internal: "ignore", private: "ignore", defaultValue: "default", group: "category" };
@@ -78,6 +79,7 @@ export function parseComment(text = "") {
 		if (tag) {
 			parts.push([NAMES[tag] ?? tag, [rest]]);
 			is_short = SHORT.has(NAMES[tag] ?? tag);
+			if (!rest.trim() && ALONE.test(tag)) parts.push(["text", []]); // what comes after it is the description
 		}
 		else if (is_short && !line.trim()) { // its text ends with an empty line
 			parts.push(["text", []]);
@@ -160,7 +162,7 @@ export function changeParts(text = "", { text: description, params = {}, returns
 	const nameOf = x => x.tag === "param" ? parseParam(x.text.replace(/^\s*@\w+\s*/, "")).name : undefined;
 	for (const [name, value] of Object.entries(params)) {
 		const old = blocks.find(x => nameOf(x) === name), oneLine = value.trim().replace(/\n/g, "\n  ");
-		const [, front = `@param ${name}`] = old?.text.match(/^\s*(@\w+\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?(?:\[[^\]]*\]|[\w$.[\]]+))/) ?? [];
+		const [, front = `@param ${name}`] = old?.text.match(/^\s*(@\w+\s+(?:\{(?:[^{}]|\{[^{}]*\})*\}\s*)?(?:\[[^\]]*\]|[\w$.[\]]+(?:-[\w$]+)*))/) ?? [];
 		const index = names.indexOf(name);
 		put("param", x => x === old, `${front} - ${oneLine}`, x => x.tag === "param" && (index < 0 || names.indexOf(nameOf(x)?.split(".")[0]) < index && nameOf(x) !== undefined));
 	}

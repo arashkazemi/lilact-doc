@@ -61,7 +61,7 @@ test("the server answers only its own pages", async () => {
 	const root = folder();
 	fs.writeFileSync(path.join(root, "a.md"), "One");
 	const files = new Map([["index.html", "<html data-edit=\"server\">\n<head><script>1</script></head><body><script>2</script></body></html>"], ["assets/a.js", "1"]]);
-	const server = await serve(() => files, 4950, openFiles(root));
+	const printed = [], server = await serve(() => files, 4950, openFiles(root), undefined, x => printed.push(x));
 	try {
 		const page = await fetch(server.address), text = await page.text(), token = text.match(/data-token="([^"]+)"/)[1];
 		const ask = (headers, body = { action: "read", path: "a.md" }) => fetch(`${server.address}lilact-doc-api`, { method: "POST", headers, body: JSON.stringify(body) });
@@ -70,6 +70,17 @@ test("the server answers only its own pages", async () => {
 		assert.deepEqual(await (await ask({ "x-lilact-doc": token })).json(), { text: "One" });
 		assert.equal((await ask({ "x-lilact-doc": token }, { action: "picture", path: "a.md" })).status, 400);
 		assert.equal((await ask({ "x-lilact-doc": token }, { action: "constructor" })).status, 400);
+		// saving needs what only the command line shows
+		const write = { action: "write", path: "a.md", text: "Two", version: versionOf("One") }, own = { "x-lilact-doc": token };
+		assert.ok(server.token && !text.includes(server.token));
+		for (const action of [write, { action: "remove", path: "a.md" }, { action: "add", path: "a.png", content: "" }, { action: "rename", path: "a.md", to: "b.md" }, { action: "unlock" }]) for (const x of [{}, { "x-lilact-doc-token": "0" }]) assert.equal((await ask({ ...own, ...x }, action)).status, 401);
+		assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), "One");
+		assert.equal((await ask({ "x-lilact-doc-token": server.token }, write)).status, 403);
+		const old = server.token, renewed = await ask(own, { action: "renew" });
+		assert.ok(renewed.ok && printed.length === 1 && printed[0] === server.token && old !== server.token && !(await renewed.text()).includes(server.token));
+		assert.equal((await ask({ ...own, "x-lilact-doc-token": old }, write)).status, 401);
+		assert.equal((await ask({ ...own, "x-lilact-doc-token": server.token }, write)).status, 200);
+		assert.equal(fs.readFileSync(path.join(root, "a.md"), "utf8"), "Two");
 		const status = host => new Promise(resolve => http.get({ host: "127.0.0.1", port: new URL(server.address).port, path: "/", headers: { host } }, x => { x.resume(); resolve(x.statusCode); }));
 		assert.equal(await status("evil.example"), 403);
 		const policy = page.headers.get("content-security-policy"), nonce = policy.match(/'nonce-([^']+)'/)[1];
