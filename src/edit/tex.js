@@ -377,22 +377,6 @@ export function addRow(text, at) {
 	const next = head + begin + (cells.trim() ? cells : "") + (is_last ? has_lines ? "\n" : " " : " ") + tail.trimStart();
 	return [next, head.length + begin.length];
 }
-/** A new column after the one of the caret. */
-export function addColumn(text, at) {
-	const table = tableAt(text, at);
-	if (!table) return;
-	const inside = text.slice(table.begin, table.end), rows = rowsOf(inside), row = rows.findLast(x => x[0] <= at - table.begin), column = row.findLastIndex(x => x <= at - table.begin);
-	let next = "", from = 0, caret = at;
-	for (const x of rows) {
-		const end = column + 1 < x.length ? x[column + 1] - 1 : x.end, cell = inside.slice(from, end), trimmed = cell.trimEnd();
-		if (x.length <= column || !inside.slice(x[0], x.end).trim() && rows.length > 1 && x === rows.at(-1)) { next += inside.slice(from, x.end); from = x.end; continue; }
-		next += `${trimmed} & ${column + 1 < x.length ? " " : cell.slice(trimmed.length) || " "}`;
-		if (x === row) caret = table.begin + next.length - (column + 1 < x.length ? 1 : (cell.slice(trimmed.length) || " ").length);
-		from = end;
-	}
-	return [text.slice(0, table.begin) + next + inside.slice(from) + text.slice(table.end), caret];
-}
-
 const distance = (a, b) => {
 	let row = Array.from({ length: b.length + 1 }, (_, i) => i);
 	for (let i = 1; i <= a.length; i++) row = row.reduce((next, _, j) => (next.push(j ? Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])) : i), next), []);

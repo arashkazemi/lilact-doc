@@ -64,7 +64,8 @@
 	addEventListener("click", async event => {
 		const button = event.target.closest("[data-copy]");
 		if (!button) return;
-		await navigator.clipboard?.writeText($("code", button.closest(".code")).textContent);
+		const code = $("code", button.closest(".code"));
+		try { await navigator.clipboard.writeText(code.textContent); } catch { return getSelection().selectAllChildren(code); } // it isn't allowed, like in a frame. Then it can be copied by the keys.
 		button.classList.add("done");
 		button.setAttribute("aria-label", "Copied");
 		setTimeout(() => { button.classList.remove("done"); button.setAttribute("aria-label", "Copy the code"); }, 1400);

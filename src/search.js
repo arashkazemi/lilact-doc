@@ -17,7 +17,7 @@ export function searchItems(doc, { headingsOf, textOfBlocks }) {
 		headingsOf(page.document);
 		for (const { block, blocks } of sections) {
 			const text = textOfBlocks(page.document, blocks).replace(/\s+/g, " ");
-			if (block && (block.level > 1 || text)) items.push({ n: headingText(block), k: "section", h: `${page.href}#${block.id}`, p: page.label, t: text.slice(0, 1200), o: is_old });
+			if (block && (block.level > 1 || text)) items.push({ n: headingText(block).trim() || page.label, k: "section", h: `${page.href}#${block.id}`, p: page.label, t: text.slice(0, 1200), o: is_old });
 			else if (text) items[items.length - 1].t = text.slice(0, 1200);
 		}
 	}
@@ -29,7 +29,7 @@ export function searchItems(doc, { headingsOf, textOfBlocks }) {
 			for (const y of x.members ?? []) if (y.kind && x.kind !== "type") items.push({ n: `${x.name}.${y.name}`, k: y.kind, h: `${module.href}#${x.id}.${y.name}`, p: module.name, s: plain(y.summary) });
 		}
 	}
-	return items.map(x => Object.fromEntries(Object.entries(x).filter(([, y]) => y)));
+	return items.map(x => Object.fromEntries(Object.entries(x).filter(([key, y]) => y || key === "n")));
 
 	function headingText(block) { return block.text.replace(/[`*]|\[([^\]]*)\]\([^)]*\)/g, "$1"); }
 }

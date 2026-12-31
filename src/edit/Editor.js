@@ -7,6 +7,7 @@
 
 import { parseMarkdown } from "../markdown.js";
 import { inlineParts } from "./decorate.js";
+import { joinChanges } from "../write.js";
 
 const FRONT = /^\uFEFF?---[ \t]*\n[^]*?\n---[ \t]*(?:\n|$)/;
 const ITEM = /^(\s*)([-+*]|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
@@ -213,10 +214,14 @@ export class Editor {
 	get can_undo() { return this.#past.length > 0; }
 	get can_redo() { return this.#future.length > 0; }
 
-	/** Takes a text that comes from somewhere else, like the file. It can be undone. */
-	replace(text) {
+	/**
+	 * Takes a text that comes from somewhere else, like the file. It can be undone. If what somebody else changed is given too, as the text
+	 * before and after it, it stays when the own changes are undone.
+	 */
+	replace(text, before, after) {
+		if (before !== undefined) for (const x of [this.#past, this.#future]) this.#rebase(x, before.replace(/\r\n?/g, "\n"), after.replace(/\r\n?/g, "\n"));
 		if (text === this.text) return;
-		this.#keep();
+		if (before === undefined) this.#keep();
 		const { chunks, active } = this;
 		this.active = null;
 		this.has_returns = /\r\n/.test(text);
@@ -227,6 +232,16 @@ export class Editor {
 		const same = active && this.chunks.filter(x => x.source === active.value).sort((a, b) => Math.abs(a.begin - active.begin) - Math.abs(b.begin - active.begin))[0];
 		if (same) this.active = { ...active, id: same.id, begin: same.begin };
 		this.#tell(false);
+	}
+
+	// The ones before the first that can't be joined are gone
+	#rebase(states, before, after) {
+		for (let i = states.length - 1; i >= 0; i--) {
+			const { source, front, active } = states[i], joined = joinChanges(before, source, after);
+			if (joined === undefined || !joined.startsWith(front)) return void states.splice(0, i + 1);
+			const begin = active && [active.begin, active.begin + joined.length - source.length].find(x => joined.slice(x, x + active.value.length) === active.value);
+			states[i] = { source: joined, front, active: begin === undefined || begin === null ? null : { ...active, begin } };
+		}
 	}
 
 	#put(begin, end, text) { this.source = this.source.slice(0, begin) + text + this.source.slice(end); }
@@ -266,7 +281,11 @@ export class Editor {
 	}
 
 	/** Remembers where the caret is, without drawing anything. */
-	caret(begin, end) { if (this.active) this.active.selection = [begin, end]; }
+	caret(begin, end) {
+		if (!this.active) return;
+		if (begin !== this.active.selection[0]) this.#typed_at = 0; // what is typed at another place is another step to undo
+		this.active.selection = [begin, end];
+	}
 
 	/** What is typed into the open block. */
 	input(value, begin = value.length, end = begin) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addColumn, addRow, closeItself, findSigns, fromLatex, insertTemplate, isLatex, mistakeIn, nextPlace, PALETTE } from "../src/edit/tex.js";
+import { addRow, closeItself, findSigns, fromLatex, insertTemplate, isLatex, mistakeIn, nextPlace, PALETTE } from "../src/edit/tex.js";
 import { drawMath } from "../src/math.js";
 
 // `|` is the caret
@@ -51,10 +51,9 @@ test("brackets close by themselves", () => {
 	assert.equal(closeItself("x^}", 2, "x^{}"), "x^");
 });
 
-test("rows and columns", () => {
+test("a new row", () => {
 	const text = "\\begin{pmatrix} a| & b \\\\ c & d \\end{pmatrix}";
 	assert.equal(show(addRow(...read(text))), "\\begin{pmatrix} a & b \\\\ | &  \\\\ c & d \\end{pmatrix}");
-	assert.equal(show(addColumn(...read(text))), "\\begin{pmatrix} a & | & b \\\\ c &  & d \\end{pmatrix}");
 	assert.equal(show(addRow(...read("\\begin{aligned}\na &= b|\n\\end{aligned}"))), "\\begin{aligned}\na &= b \\\\\n| &= \n\\end{aligned}");
 	assert.equal(addRow(...read("a| + b")), undefined);
 });

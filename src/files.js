@@ -51,6 +51,9 @@ export function openFiles(root) {
 	}
 
 	return {
+		/** A name for the folder. The changes that wait in a browser are kept by it. */
+		id: versionOf(root),
+
 		read({ path: name }) { return { text: readText(placeOf(name, [TEXT, CODE])) ?? null }; },
 
 		write({ path: name, text, version }) {

@@ -78,13 +78,19 @@ The button <kbd>⋯</kbd> has the rest: a new page, the name, the order and the 
 
 ### Writing formulas
 
-Press `/` and choose *Formula*, or <kbd>Ctrl M</kbd> inside of a text. Below the formula is its result, and what can be put into it:
+Press `/` and choose *Formula*, or <kbd>Ctrl M</kbd> inside of a text. Below the formula is its result, and what can be put into it.
+
+**You can fill in a formula without its code.** Choose a fraction, a sum or a matrix, and its fields come with their names, like *Top* and *Bottom*, or *From* and *To*. A matrix, the cases of a function and several lines are a small table to type into, with buttons for its rows and columns, and for the brackets. <kbd>Tab</kbd> goes to the next field, and after the last one out of this part. <kbd>Enter</kbd> goes to the next row, or makes a new one, and <kbd>Esc</kbd> goes back to the code.
+
+What is still empty is a box in the result. **Press any part of the result to change it.** Parts can be inside of each other: *Fraction › Root* shows where you are, and goes to the outer ones.
+
+If you like to write the code:
 
 - **Find a sign by its meaning.** Write `less or equal`, `root` or `real numbers` into the field, and press <kbd>Enter</kbd>. All the signs are also in groups, like *Calculus*, *Greek* and *Chemistry*. *Examples* has whole formulas to begin with.
 - **`\` offers the names while you write**, like `\frac` and `\alpha`. A meaning works there too: `\root` gives `\sqrt{}`.
 - <kbd>Tab</kbd> goes to the next empty place, like from the upper part of a fraction to the lower one, and then out of it. <kbd>Shift Tab</kbd> goes back. If something is selected, it goes into the part that you choose.
 - **What you open is closed by itself**: `{`, `\left(` and `\begin{cases}`.
-- **Matrices** and formulas with several lines get a new row by <kbd>Enter</kbd> at the end of a row, or by *+ Row* and *+ Column*.
+- **Matrices** and formulas with several lines get a new row by <kbd>Enter</kbd> at the end of a row.
 - **A mistake is told in plain words**, like *\alfa isn't known*, and often there is a button that corrects it. The last good result stays until then.
 - **From a paper.** If you paste a text that has `\( \)`, `\[ \]`, `\begin{equation}` or `\begin{align}`, they become formulas.
 

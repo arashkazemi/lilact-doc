@@ -54,14 +54,24 @@ class App {
 		this.cache = await globalThis.caches?.open(`lilact-doc-edits:${this.root}`).catch(() => undefined);
 		for (const x of ["edit.css", "katex/katex.min.css"]) this.addStyle(x);
 
-		this.files = new Files({ scope: this.root, place: kind === "server" ? new ServerFiles(this.root, token) : undefined, readKept: async path => (await this.pack()).files[path] });
+		const { project } = html.dataset; // more than one of them can have the same address, one after another
+		if (project) try {
+			const name = `lilact-doc-project:${this.root}`;
+			if (localStorage.getItem(name) !== project) { await globalThis.caches?.delete(`lilact-doc-edits:${this.root}`); this.cache = await globalThis.caches?.open(`lilact-doc-edits:${this.root}`); }
+			localStorage.setItem(name, project);
+		} catch { /* it isn't allowed */ }
+		this.scope = project ? `${this.root}#${project}` : this.root;
+		this.files = new Files({ scope: this.scope, older_scope: project && this.root, place: kind === "server" ? new ServerFiles(this.root, token) : undefined, readKept: async path => (await this.pack()).files[path] });
 		this.files.check = async files => {
 			const { project } = await this.pack(), known = [project.readme, ...project.pages, ...project.entries].filter(Boolean);
 			if (known.length && !(await Promise.all(known.slice(0, 5).map(x => files.read(x)))).some(x => x !== undefined)) throw new Error(`${files.folder.name} isn't the folder of this project, as ${known[0]} isn't in it.`);
 		};
 		this.files.subscribe(event => {
-			if (event.joined) this.region?.take(event.joined, event.text);
+			if (event.joined) this.region?.take(event.joined, event.text, event.is_chosen);
 			this.tell();
+			if (kind !== "server") return;
+			if (this.files.state === "away") this.retry();
+			else if (this.files.state === "saved" && this.files.shown.size && this.index) this.saved(); // the server makes them now
 		});
 		await this.files.open();
 		if (kind === "server") { if (this.files.state === "saved" && this.files.shown.size) await this.forget(); }
@@ -71,8 +81,9 @@ class App {
 			if (!this.files.shown.size) await this.forget();
 		}
 		this.markDrafts();
-		await this.readIndex();
-		const kept = IDBKeyRange.bound(`${this.root}|`, `${this.root}|\uffff`);
+		for (; await this.readIndex().catch(() => {}), !this.theme;) await new Promise(resolve => setTimeout(resolve, 1000)); // the server is away
+		if (kind === "server" && this.files.state === "saved" && this.files.shown.size) await this.forget(); // it came back in the meantime
+		const kept = IDBKeyRange.bound(`${this.scope}|`, `${this.scope}|\uffff`);
 		for (const x of await ask("proposals", "readonly", x => x.getAll(kept)).catch(() => {}) ?? []) this.proposals.set(x.id, x);
 
 		if (kind === "server") {
@@ -112,16 +123,16 @@ class App {
 		if (this.kind === "server") try { const response = await fetch(url, { cache: "no-store" }); if (response.ok) return await response.text(); if (response.status === 404) return; } catch { /* the server is away */ }
 		const kept = await this.cache?.match(url);
 		if (kept) return kept.text();
-		const response = await fetch(url);
-		return response.ok ? response.text() : undefined;
+		const response = await fetch(url).catch(() => undefined);
+		return response?.ok ? response.text() : undefined;
 	}
-	pack() { return this.packed ??= fetch(new URL("assets/edit-files.json", this.root)).then(x => x.json()); }
+	pack() { return this.packed ??= fetch(new URL("assets/edit-files.json", this.root)).then(x => x.json()).catch(error => { this.packed = undefined; throw error; }); }
 	async readIndex() {
 		const text = await this.load("assets/edit-index.json");
-		if (text === this.index_text) return;
+		if (text === undefined || text === this.index_text) return;
+		if (!this.theme) { const { options, theme } = await this.pack(); Object.assign(this, { options, theme }); }
 		this.index_text = text;
 		this.index = JSON.parse(text);
-		if (!this.theme) { const { options, theme } = await this.pack(); Object.assign(this, { options, theme }); }
 		this.is_older = this.kind === "server"; // the sources are other ones now
 		this.doc = docOf(this.index, this.options);
 		const { theme } = this;
@@ -134,6 +145,18 @@ class App {
 		if (!(content instanceof Blob)) return `${root}assets/files/${encodeURI(path)}`;
 		if (!this.addresses.has(path)) this.addresses.set(path, URL.createObjectURL(content));
 		return this.addresses.get(path);
+	}
+
+	/** Tries again and again, as only one answer can be lost while the server is there. */
+	async retry() {
+		if (this.is_trying) return;
+		this.is_trying = true;
+		for (let wait = 1000; this.files.state === "away"; wait = Math.min(wait * 2, 5000)) {
+			await new Promise(resolve => setTimeout(resolve, wait));
+			await this.files.send();
+		}
+		this.is_trying = false;
+		this.saved();
 	}
 	markDrafts() { try { const name = `lilact-doc-edits:${this.root}`; this.files.shown.size || this.files.drafts.size ? localStorage.setItem(name, "1") : localStorage.removeItem(name); } catch { /* it isn't allowed */ } }
 
@@ -166,7 +189,9 @@ class App {
 		if (error) { this.set({ problem: error }); return; }
 		if (id !== this.drawn_id) return;
 		const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json" };
-		await Promise.all([...result.files].map(([name, text]) => this.cache?.put(new URL(encodeURI(name), this.root).href, new Response(text, { headers: { "Content-Type": `${TYPES[name.split(".").at(-1)]}; charset=utf-8` } }))));
+		// If it is the server that is away, what is written in these pages is for it too
+		const own = x => this.kind === "server" ? x.replace("data-edit=\"site\"", () => `data-edit="server" data-token="${this.files.place.token}" data-project="${html.dataset.project ?? ""}"`) : x;
+		await Promise.all([...result.files].map(([name, text]) => this.cache?.put(new URL(encodeURI(name), this.root).href, new Response(name.endsWith(".html") ? own(text) : text, { headers: { "Content-Type": `${TYPES[name.split(".").at(-1)]}; charset=utf-8` } }))));
 	}
 
 	/** Takes what is new from the page that is made again. The text that is being written stays. */
@@ -213,16 +238,19 @@ class App {
 	#addressOf = url => decodeURIComponent(url.pathname.slice(new URL(this.root).pathname.length)).replace(/(^|\/)$/, "$1index.html");
 
 	/** Goes to another page of the site without loading everything again, so the assistant can go on. */
+	#turn = 0; // only the last text or page that is asked for is opened, as the one before can still be waiting
 	async visit(address, { is_back = false } = {}) {
 		const url = new URL(address, location.href), href = this.#addressOf(url);
 		if (!url.href.startsWith(this.root)) return void location.assign(url);
 		const toPlace = () => { const x = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1))); if (x) x.scrollIntoView(); else if (!is_back) scrollTo(0, 0); };
 		if (href === this.href && !this.preview) { if (!is_back && url.hash !== location.hash) history.pushState(null, "", url); return toPlace(); }
 
+		const turn = ++this.#turn;
 		await this.leave();
 		const text = await this.load(href).catch(() => undefined), page = text && new DOMParser().parseFromString(text, "text/html");
-		if (!page?.documentElement.dataset.edit) return void location.assign(url); // it isn't one of these pages
 		await this.refreshing;
+		if (turn !== this.#turn) return;
+		if (!page?.documentElement.dataset.edit) return void location.assign(url); // it isn't one of these pages
 		for (const x of $$("dialog[open]")) x.close();
 		if ($("[data-menu][aria-expanded=true]")) $("[data-menu]").click();
 		if (!is_back) history.pushState(null, "", url);
@@ -286,7 +314,7 @@ class App {
 	/* What is proposed */
 	proposals = new Map;
 	#boxes = [];
-	async #keepProposal(id) { const value = this.proposals.get(id), key = `${this.root}|${id}`; await ask("proposals", "readwrite", x => value ? x.put(value, key) : x.delete(key)).catch(() => {}); }
+	async #keepProposal(id) { const value = this.proposals.get(id), key = `${this.scope}|${id}`; await ask("proposals", "readwrite", x => value ? x.put(value, key) : x.delete(key)).catch(() => {}); }
 
 	#clearProposals() {
 		for (const { root, box, element } of this.#boxes) { box.remove(); if (element && element !== this.region?.element) element.hidden = false; queueMicrotask(() => root.unmount()); }
@@ -350,7 +378,7 @@ class App {
 				const files = await applyProposal(proposal, this.host);
 				this.proposals.delete(proposal.id);
 				await this.#keepProposal(proposal.id);
-				for (const [x, text] of files) { await this.files.write(x, text); this.region?.take(x, text); }
+				for (const [x, text] of files) { await this.files.write(x, text); this.region?.take(x, text, true); }
 				if (proposal.is_new) made = path;
 			}
 			catch (error) { if (!error.is_old) { this.set({ problem: error.message }); return; } await this.#renew(proposal); }
@@ -385,7 +413,7 @@ class App {
 		html.classList.toggle("is-editing", is_editing);
 		try { sessionStorage.setItem("lilact-doc-mode", is_editing ? "edit" : "read"); } catch { /* it isn't allowed */ }
 		if (is_editing) this.#openPage();
-		else this.leave();
+		else { this.#turn++; this.leave(); }
 		this.tell();
 	}
 	// The text of a page is always open
@@ -420,17 +448,33 @@ class App {
 			this.was_asked = true;
 			return this.set({ dialog: "token", afterDialog: () => this.openRegion(element, event) });
 		}
+		if (this.opening === element) return; // it is pressed again
+		this.opening = element;
+		try { await this.#open(element, event, ++this.#turn); } finally { if (this.opening === element) this.opening = undefined; }
+	}
+	async #open(element, event, turn) {
+		const nameOf = x => { const { path, name, kind } = JSON.parse(x.dataset.place); return [path, name, kind].join("|"); }, wanted = nameOf(element);
+		const same = () => $$("[data-place]", this.textBox()).filter(x => nameOf(x) === wanted), index = same().indexOf(element);
 		await this.leave();
-		if (!element.isConnected) return; // the page was made again
-		const place = JSON.parse(element.dataset.place);
-		const code = await this.files.read(place.path) ?? "";
-		if (place.begin !== undefined && versionOf(code) !== place.version) { this.set({ problem: `${place.path} was changed. The page is being made again.` }); return this.saved(); }
+		let code, place;
+		for (let i = 0; ; i++) {
+			code = await this.files.read(JSON.parse(element.dataset.place).path) ?? "";
+			if (turn !== this.#turn) return;
+			if (!element.isConnected) element = same()[index]; // the page was made again
+			if (!element) return;
+			place = JSON.parse(element.dataset.place);
+			if (place.begin === undefined || versionOf(code) === place.version) break;
+			if (i === 2) return this.set({ problem: `${place.path} was changed. Press the text again.` });
+			await this.saved(); // the file is newer than the page
+			if (turn !== this.#turn) return;
+		}
 		this.region = new Region(this, element, place, code, event);
 		this.set({ problem: undefined });
 	}
 
-	/** Closes the text that is open, and saves it. */
-	async leave() {
+	/** Closes the text that is open, and saves it. The next one waits for this, as it can be in the same file. */
+	leave() { return this.leaving = Promise.resolve(this.leaving).catch(() => {}).then(() => this.#leave()); }
+	async #leave() {
 		const { region } = this;
 		if (!region) return;
 		this.region = undefined;
@@ -470,7 +514,7 @@ class App {
 		const { path } = html.dataset;
 		this.region?.remove();
 		this.region = undefined;
-		await this.files.write(path, undefined);
+		await this.files.remove(path);
 		await this.saved();
 		location.href = this.root;
 	}
@@ -481,7 +525,8 @@ class App {
 		await this.leave();
 		const text = await this.files.read(path);
 		await this.files.write(to, text);
-		await this.files.write(path, undefined);
+		if (this.files.refused.has(to)) throw new Error(this.files.refused.get(to)); // then the older one stays
+		await this.files.remove(path);
 		await this.saved();
 		this.go(to);
 	}
@@ -525,33 +570,34 @@ class Region {
 			if (end === undefined && !text.trim()) return;
 			next = end !== undefined ? changeComment(this.code, place, text) : begin < 0 ? addModuleComment(this.code, text) : addComment(this.code, begin, text);
 			if (next !== this.code) {
-				const more = next.length - this.code.length, at = end !== undefined ? begin : placeOfComment(this.code, begin);
+				const version = versionOf(this.code), more = next.length - this.code.length, at = end !== undefined ? begin : placeOfComment(this.code, begin);
 				this.place = { ...place, begin: at, end: text.trim() ? end !== undefined ? end + more : next.indexOf("*/", at) + 2 : undefined, version: versionOf(next) };
 				for (const x of $$("[data-place]")) { // the other comments of this file
 					const other = JSON.parse(x.dataset.place);
-					if (x === this.element || other.path !== path || other.begin === undefined) continue;
+					if (x === this.element || other.path !== path || other.begin === undefined || other.version !== version) continue;
 					if (other.begin > begin) { other.begin += more; if (other.end !== undefined) other.end += more; }
 					x.dataset.place = JSON.stringify({ ...other, version: versionOf(next) });
 				}
 			}
 		}
-		if (next === this.code) return;
+		const { code } = this;
+		if (next === code) return;
 		this.code = next;
 		this.is_changed = true;
-		await this.app.files.write(path, next);
+		await this.app.files.write(path, next, code);
 		this.app.markDrafts();
 		if (this.app.region === this) await this.app.saved();
 	}
 
-	/** The file was changed somewhere else. */
-	take(path, text = "") {
+	/** The file was changed somewhere else, or in another way here, that can be undone. */
+	take(path, text = "", is_own = false) {
 		if (path !== this.place.path || text === this.code) return;
 		const { begin, end } = this.place;
 		if (begin === undefined) { // what is typed since the last saving should stay
 			const base = this.code, mine = this.editor.text, joined = joinChanges(base, mine, text);
 			if (joined === undefined) return void this.app.files.oppose(path, mine, base, text);
 			this.code = text;
-			this.editor.replace(joined);
+			if (is_own) this.editor.replace(joined); else this.editor.replace(joined, base, text);
 			if (joined !== text) this.save();
 			return;
 		}
@@ -731,7 +777,10 @@ function State({ close }) {
 	const { files, kind } = app, waiting = [...files.shown.keys()];
 	return <div>
 		<h2>{STATES[files.state === "saved" && waiting.length && files.place?.kind !== "folder" ? "kept" : files.state][0]}</h2>
-		{files.state === "refused" && <p>{files.message}</p>}
+		{files.state === "refused" && (files.refused.size ? <>
+			<p>These changes are kept here, but they can't be written into the files:</p>
+			<ul>{[...files.refused].map(([path, message]) => <li key={path}><code>{path}</code>: {message} <button type="button" onClick={async () => { await files.drop(path); app.saved(); }}>Forget this change</button></li>)}</ul>
+		</> : <p>{files.message}</p>)}
 		{files.state === "saved" && files.place && <p>Everything is written into the {files.place.kind === "server" ? "files of the project" : `folder ${files.place.folder.name}`}.</p>}
 		{waiting.length > 0 && files.place?.kind !== "folder" && <>
 			<p>{kind === "server" ? "The server can't be reached. These files are sent when it is back:" : "What you write stays in this browser. To take it into the project, write into its folder, or download the files:"}</p>

@@ -139,3 +139,10 @@ test("a second name of a function, and other names of parameters", () => {
 	assert.deepEqual([two.text, two.signatures[0].params[0].description, two.signatures[0].returns], ["The same as one.", "The a.", "string"]);
 	assert.deepEqual(Three.signatures[0].params[0].members.map(x => [x.name, x.description]), [["aria-label", "The label."]]);
 });
+
+test("a heading without a text doesn't stop the search", () => {
+	const doc = readDoc({ pages: ["a.md"], resolver: name => name === "a.md" ? "# Guide\n\n##\n\nSome words.\n" : undefined, name: "x" });
+	const items = searchItems(doc);
+	assert.ok(items.every(x => typeof x.n === "string"));
+	assert.ok(search(items, "words").length > 0);
+});

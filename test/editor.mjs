@@ -54,12 +54,12 @@ async function startServer(folder, port = 0) {
 		child.on("exit", () => reject(new Error(output)));
 	});
 	const token = () => output.match(/\b[0-9a-f]{32}\b(?![^]*\b[0-9a-f]{32}\b)/)[0]; // the last one
-	return { url: url.split("#")[0], begin: url, token, port: Number(new URL(url).port), stop: () => new Promise(resolve => { child.removeAllListeners("exit"); child.on("exit", resolve); child.kill(); }) };
+	return { url: url.split("#")[0], begin: url, token, port: Number(new URL(url).port), stop: () => new Promise(resolve => { if (child.signalCode || child.exitCode !== null) return resolve(); child.removeAllListeners("exit"); child.on("exit", resolve); child.kill(); }) };
 }
-async function withProject(run) {
+async function withProject(run, port) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
 	fs.cpSync(path.join(root, "test/project"), folder, { recursive: true });
-	const started = await startServer(folder);
+	const started = await startServer(folder, port);
 	const read = name => fs.existsSync(path.join(folder, name)) ? fs.readFileSync(path.join(folder, name), "utf8") : undefined;
 	const write = (name, text) => fs.writeFileSync(path.join(folder, name), text);
 	try { return await run({ ...started, folder, read, write, server: started }); }
@@ -164,6 +164,31 @@ const TESTS = {
 		await page.getByRole("button", { name: "Add a column" }).click();
 		await type("c");
 		await formula("\\frac{1}{2} + \\alpha\\leq \\begin{cases}\na &  \\\\\nb & c\n\\end{cases}");
+	},
+	async "a formula is filled in by its fields"(page) {
+		const { type, press } = await component(page);
+		const formula = async x => { const now = async () => (await page.locator(".math-source").innerText()).replace(/\n+/g, "\n"); await until(async () => await now() === `$$\n${x}\n$$`, `it is ${x}`, 3000).catch(async () => assert.equal(await now(), x)); };
+		const put = async name => { await page.getByRole("searchbox").fill(name); await press("Enter"); };
+		await page.getByText("The end.").click();
+		await press("End", "Enter");
+		await type("/for");
+		await press("Enter");
+		await put("matrix round");
+		await type("a"); await press("Tab"); await type("b"); await press("Enter"); await type("d"); await press("Enter"); await type("f");
+		await formula("\\begin{pmatrix} a & b \\\\  & d \\\\ f &  \\end{pmatrix}");
+		await page.getByRole("button", { name: "Remove this row" }).click();
+		await page.getByRole("button", { name: "Add a column" }).click();
+		await type("x");
+		await page.locator(".formula-parts select").selectOption("bmatrix");
+		await formula("\\begin{bmatrix} a &  & b \\\\  & x & d \\end{bmatrix}");
+		await press("Escape");
+		await put("fraction");
+		await type("1+"); await put("root square"); await type("y^{2"); await press("Tab"); await type("3"); await press("Tab"); await type("z");
+		await formula("\\begin{bmatrix} a &  & b \\\\  & x & d \\end{bmatrix}\\frac{1+\\sqrt{y^{2}}}{3}z");
+		await page.locator(".formula-result [data-part]", { hasText: /^3$/ }).last().click();
+		assert.equal(await page.evaluate(() => { const find = x => x.activeElement?.shadowRoot ? find(x.activeElement.shadowRoot) : x.activeElement; return find(document).getAttribute("aria-label"); }), "Bottom");
+		await type("4"); await press("Control+z"); await type("5");
+		await formula("\\begin{bmatrix} a &  & b \\\\  & x & d \\end{bmatrix}\\frac{1+\\sqrt{y^{2}}}{35}z");
 	},
 	async "tables and tasks"(page) {
 		const { type, press, is } = await component(page);
@@ -308,6 +333,105 @@ const TESTS = {
 			await until(() => /New words/.test(read("src/hooks.ts")), "the comment is written");
 			assert.equal(read("src/hooks.ts").replace(/[ \t]*\/\*\* New words\. \*\/\n/, ""), hooks);
 			assert.match(read("src/hooks.ts"), new RegExp(`/\\*\\* New words\\. \\*/\\n.*\\b${name}\\b`));
+		});
+	},
+	async "--edit: what is taken back while it is being saved"(page) {
+		await withProject(async ({ begin, url, read }) => {
+			const asked = [];
+			page.on("request", x => { if (x.url().endsWith("lilact-doc-api")) asked.push(JSON.parse(x.postData()).action); });
+			await page.route("**/lilact-doc-api", async route => { const answer = await route.fetch(); await new Promise(r => setTimeout(r, 900)); await route.fulfill({ response: answer }).catch(() => {}); });
+			for (const [address, file] of [["start.html", "docs/01-start.md"], ["api/Button.html", "src/Button.tsx"]]) {
+				const text = read(file);
+				await page.goto(`${url}${address}#${begin.split("#")[1]}`);
+				if (address.startsWith("api")) { await page.locator(".edit-toggle[aria-pressed=true]").waitFor(); await page.waitForTimeout(1200); await page.locator("article [data-place] p, main [data-place] p").first().click(); }
+				else await page.locator(".edit-box p").first().click();
+				await page.locator(".source-text").waitFor();
+				await page.keyboard.press("End");
+				await page.keyboard.type("x");
+				await until(() => read(file) !== text, "it is saved");
+				await page.keyboard.press("Backspace");
+				await until(() => read(file) === text, "it is as before");
+				await page.locator(".edit-state", { hasText: /^Saved$/ }).waitFor();
+			}
+			assert.ok(!asked.includes("remove"));
+		});
+	},
+	async "--edit: two comments of a file, one right after the other"(page) {
+		await withProject(async ({ begin, url, read, write }) => {
+			await page.route("**/lilact-doc-api", async route => { const answer = await route.fetch(); await new Promise(r => setTimeout(r, 500)); await route.fulfill({ response: answer }).catch(() => {}); });
+			const before = read("src/hooks.ts");
+			await page.goto(`${url}api/hooks.html#${begin.split("#")[1]}`);
+			await page.locator(".edit-toggle[aria-pressed=true]").waitFor();
+			await page.waitForTimeout(1200);
+			await page.locator("article [data-place] p, main [data-place] p").filter({ hasText: "Keeps a number." }).first().click();
+			await page.locator(".source-text").first().waitFor();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" One.");
+			const other = page.locator("article [data-place] p, main [data-place] p").filter({ hasText: "Joins two of the same kind." }).first();
+			for (let i = 0; i < 3; i++) await other.click({ timeout: 1000 }).catch(() => {}); // the first is still being saved
+			await until(() => read("src/hooks.ts") !== before, "the first is saved");
+			await until(async () => await page.locator(".source-text", { hasText: "Joins two" }).count() || void await other.click({ timeout: 1000 }).catch(() => {}), "the second is open");
+			await page.keyboard.press("End");
+			await page.keyboard.type(" Two.");
+			await until(() => /kind\. Two\./.test(read("src/hooks.ts")), "the second is saved");
+			await page.locator(".edit-state", { hasText: /^Saved$/ }).waitFor();
+			assert.equal(read("src/hooks.ts"), before.replace("Keeps a number.", "Keeps a number. One.").replace("same kind.", "same kind. Two."));
+		});
+	},
+	async "--edit: lost answers, and a page that is opened without the server"(page, name) {
+		await withProject(async ({ begin, url, read, port, folder, server }) => {
+			let lost = 0;
+			await page.route("**/lilact-doc-api", async route => {
+				const is_write = JSON.parse(route.request().postData()).action === "write", answer = await route.fetch().catch(() => undefined);
+				if (!answer || is_write && lost++ < 2) return route.abort();
+				await route.fulfill({ response: answer });
+			});
+			await page.goto(`${url}start.html#${begin.split("#")[1]}`);
+			await page.locator(".edit-box p").first().click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" One.");
+			await until(() => lost >= 2 && /One\./.test(read("docs/01-start.md")), "it is sent again without writing more");
+			await page.locator(".edit-state", { hasText: /^Saved$/ }).waitFor();
+			if (name !== "chromium") return; // the pages without the server need a service worker, that isn't in all of the test browsers
+
+			await page.evaluate(() => navigator.serviceWorker.ready);
+			await page.reload();
+			await page.locator(".edit-box p").first().click();
+			await server.stop();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" Two.");
+			await page.locator(".edit-state", { hasText: "until the server is back" }).waitFor();
+			await page.waitForTimeout(1500);
+			await page.reload();
+			await page.locator(".edit-box p", { hasText: "Two." }).first().click();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" Three.");
+			await page.locator(".edit-state", { hasText: "until the server is back" }).waitFor();
+			const again = await startServer(folder, port);
+			try {
+				await page.locator(".edit-state", { hasText: "the token is needed" }).click({ timeout: 20000 });
+				await page.getByLabel("Token").fill(again.token());
+				await page.keyboard.press("Enter");
+				await until(() => /One\. Two\. Three\./.test(read("docs/01-start.md")), "all is there", 20000);
+			}
+			finally { await again.stop(); }
+		});
+	},
+	async "--edit: two projects at the same address"(page) {
+		await withProject(async first => {
+			await page.goto(`${first.url}start.html#token=${first.token()}`);
+			await page.locator(".edit-box p").first().click();
+			await first.stop();
+			await page.keyboard.type("Lost ");
+			await page.locator(".edit-state", { hasText: "until the server is back" }).waitFor();
+			await withProject(async second => {
+				const text = second.read("docs/01-start.md");
+				await page.goto("about:blank");
+				await page.goto(`${second.url}start.html#token=${second.token()}`);
+				await page.locator(".edit-box p").first().click();
+				await page.locator(".edit-state", { hasText: /^Saved$/ }).waitFor();
+				assert.equal(second.read("docs/01-start.md"), text);
+			}, first.port);
 		});
 	},
 	async "--edit: the token"(page) {

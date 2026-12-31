@@ -55,9 +55,16 @@
 
 /* The handle beside a block */
 .handle { position: absolute; top: 0; right: calc(100% + 22px); display: flex; height: 1.65em; align-items: center; color: var(--muted); opacity: .55; }
+/* In the middle of the first line. The space above a heading isn't in its block. */
 .block:has(> .finished > h1, > h1) > .handle { height: 46px; }
-.block:has(> .finished > h2, > h2):not(:first-child) > .handle { top: 56px; height: 32px; }
-.block:has(> .finished > h3, > h3):not(:first-child) > .handle { top: 40px; height: 26px; }
+.block:has(> .finished > h2, > h2) > .handle { height: 32px; }
+.block:has(> .finished > h3, > h3) > .handle { height: 26px; }
+.block:has(> .finished > :is(h4, h5, h6), > :is(h4, h5, h6)) > .handle { height: 23px; }
+.block:has(> .finished > :is(.note, .code, .live), > :is(.note, .is-mono), > .live) > .handle { top: 15px; }
+.block:has(> .finished > .table) > .handle { top: 8px; }
+.block:has(> .finished > .formula) > .handle { top: 20px; }
+.can-edit .block:has(> .finished > hr)::before { content: ""; position: absolute; inset: -14px 0; } /* a line is too thin for the pointer */
+.block:has(> .finished > hr) > .handle { top: -14px; }
 .handle::after { content: ""; position: absolute; inset: 0 -26px 0 auto; width: 30px; } /* the way to it */
 .handle button { position: relative; z-index: 1; display: grid; place-items: center; width: 26px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; }
 .handle .icon { width: 18px; height: 18px; }
@@ -118,7 +125,27 @@
 .formula-mistake:empty { display: none; }
 .formula-mistake button { margin-left: 6px; padding: 3px 11px; border: 1px solid var(--line-strong); border-radius: 99px; background: none; color: var(--strong); font: inherit; }
 .formula-mistake code { font-size: .93em; }
-.formula-tools input { flex: 1 0 calc(100% - 16px); height: 36px; margin: 0 0 6px 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--strong); font: 400 14px/1 var(--text-font); }
+.formula-tools .strip > input { flex: 1 0 calc(100% - 16px); height: 36px; margin: 0 0 6px 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--strong); font: 400 14px/1 var(--text-font); }
+.formula-result .katex-html, .formula-result .hide-tail { pointer-events: none; } /* what is drawn lies over the parts */
+.formula-result [data-part] { pointer-events: auto; }
+.formula-result [data-part] { cursor: pointer; border-radius: 3px; }
+.formula-result [data-empty] { color: var(--accent); }
+.formula-result .is-own { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-soft); }
+@media (hover: hover) { .formula-result [data-part]:hover:not(:has([data-part]:hover)) { box-shadow: 0 0 0 2px var(--accent); } }
+.formula-parts { min-width: 0; margin: 0 0 14px; padding: 0; border: 0; font-size: 14px; }
+.formula-field { scroll-margin: 90px 0 120px; }
+.formula-parts legend { margin: 0 0 8px; padding: 0; color: var(--strong); font-weight: 500; }
+.formula-parts legend button, .formula-parts p button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; }
+.formula-parts > div:first-of-type:not(.formula-grid) { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.formula-parts label { display: grid; flex: 1 1 130px; gap: 5px; color: var(--muted); }
+.formula-field, .formula-parts select { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: none; color: var(--strong); font-size: 14px; }
+.formula-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.formula-grid { display: grid; gap: 6px; max-width: 560px; overflow-x: auto; padding: 2px; }
+.formula-grid span { color: var(--muted); }
+.formula-parts .strip { align-items: center; margin: 8px 0 0 -8px; }
+.formula-parts .strip label { display: flex; flex: none; align-items: center; gap: 8px; margin-left: 8px; }
+.formula-parts select { width: auto; height: 30px; padding: 0 6px; }
+.formula-hint { margin: 0 0 12px; font-size: 14px; text-align: center; color: var(--muted); }
 .palette { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -8px; }
 .palette { max-height: 214px; overflow-y: auto; }
 .palette.is-list small { color: var(--muted); font-size: 13px; }

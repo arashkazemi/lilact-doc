@@ -235,3 +235,24 @@ test("pasting several blocks, and the text of a comment", () => {
 	y.close();
 	assert.equal(y.text, "Text.\n\n```js\n@decorator\n```\n@param a - b\n@returns c\n@since 2");
 });
+
+test("what somebody else changes stays while the own changes are undone", () => {
+	const type = (x, id, value) => { x.open(id, -1); x.input(value); x.close(); };
+	const x = new Editor("One\n\nTwo\n\nThree\n\nFour\n");
+	type(x, x.chunks[0].id, "One a");
+	x.active = null;
+	type(x, x.chunks[1].id, "Two b");
+	x.undo();
+	const before = x.text, after = before.replace("Four", "Four, by others");
+	x.replace(after, before, after);
+	x.undo();
+	assert.equal(x.text, "One\n\nTwo\n\nThree\n\nFour, by others\n");
+	x.redo(); x.redo();
+	assert.equal(x.text, "One a\n\nTwo b\n\nThree\n\nFour, by others\n");
+	x.replace("Another text\n", x.text, "Another text\n"); // nothing of it is left to join
+	while (x.undo());
+	assert.equal(x.text, "Another text\n");
+	x.replace("One\n");
+	x.undo();
+	assert.equal(x.text, "Another text\n");
+});

@@ -57,7 +57,7 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {},
 			...!is_page && /\.js(?:on)?$/.test(name) && { "Cross-Origin-Resource-Policy": "same-origin" }, // another site can't load them as its own scripts
 		});
 		// In the pages that can write, only the scripts of the site run, and none that is in a text
-		const withToken = text => { const end = text.indexOf("</head>"); return text.slice(0, end).replace("<html ", `<html data-token="${token}" `).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) + text.slice(end); };
+		const withToken = text => { const end = text.indexOf("</head>"); return text.slice(0, end).replace("<html ", `<html data-token="${token}" data-project="${project.id}" `).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) + text.slice(end); };
 		response.end(file.copy ? fs.readFileSync(file.copy) : is_edited ? withToken(file) : file);
 	});
 

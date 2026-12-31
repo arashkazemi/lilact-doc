@@ -31,7 +31,8 @@ export class ServerFiles {
 
 	/** Takes the token that the command line shows. */
 	async unlock(key) {
-		await this.#ask("unlock", { key });
+		try { await this.#ask("unlock", { key }); } catch (error) { if (error.is_refused) throw error; } // if the server is away, it is seen when something is saved
+		if (key === this.key) return;
 		this.key = key;
 		try { localStorage.setItem(this.name, key); } catch { /* as above */ }
 	}
@@ -106,35 +107,63 @@ export class FolderFiles {
 	}
 }
 
+/** The one of the texts that has the most in common with this one. */
+function nearestOf(text, others) {
+	const distance = other => {
+		const length = Math.min(text.length, other.length);
+		let a = 0, b = 0;
+		while (a < length && text[a] === other[a]) a++;
+		while (b < length - a && text.at(-1 - b) === other.at(-1 - b)) b++;
+		return Math.max(text.length, other.length) - a - b;
+	};
+	return others.map(x => [distance(x), x]).sort((x, y) => x[0] - y[0])[0]?.[1];
+}
+
 export class Files {
-	/** What waits here: the path, and `{ text, base }`, or `{ blob }` for a picture. A text that is `undefined` is a file that is removed. */
+	/**
+	 * What waits here: the path, and `{ text, base }`, `{ blob }` for a picture, or `{ is_removed: true, base }`. `sent` has the texts that were
+	 * sent since `base`. The file can have one of them already, as an answer can be lost, also by closing the page.
+	 */
 	drafts = new Map;
 	/** All that is changed since the site was made, for drawing it again here. */
 	shown = new Map;
 	conflicts = new Map; // the path, and `{ theirs }`
+	refused = new Map; // the path, and why. The other files don't wait for them.
 	state = "saved"; // or "saving", "kept", "away", "conflict", "refused", "locked"
 	#known = new Map; // how the files are at their place, as far as it is known
-	#sent = new Map; // what was sent last, as the answer can be lost
 	#listeners = new Set;
 	#work = Promise.resolve();
 
 	/**
 	 * @param {object} options
-	 * @param {string} options.scope - The address of the site. The drafts of two sites are separate.
+	 * @param {string} options.scope - What the drafts of a site are kept by. The ones of two sites or projects are separate.
+	 * @param {string} [options.older_scope] - Where they were kept until 0.3.2.
 	 * @param {ServerFiles | FolderFiles} [options.place]
 	 * @param {(path: string) => Promise<string | undefined>} options.readKept - Reads a file from the ones that came with the site.
 	 */
-	constructor({ scope, place, readKept }) { Object.assign(this, { scope, place, readKept }); }
+	constructor({ scope, older_scope, place, readKept }) { Object.assign(this, { scope, older_scope, place, readKept }); }
 
 	subscribe = listener => { this.#listeners.add(listener); return () => this.#listeners.delete(listener); };
 	#tell(event = {}) { for (const x of this.#listeners) x(event); }
 	#set(state, message) { this.message = message; if (state !== this.state) { this.state = state; this.#tell(); } }
 
 	async open() {
-		const range = IDBKeyRange.bound(`${this.scope}|`, `${this.scope}|\uffff`);
-		for (const name of ["drafts", "shown"]) {
+		const readAll = async (name, scope) => {
+			const range = IDBKeyRange.bound(`${scope}|`, `${scope}|\uffff`);
 			const [keys, values] = [await ask(name, "readonly", x => x.getAllKeys(range)) ?? [], await ask(name, "readonly", x => x.getAll(range)) ?? []];
-			keys.forEach((x, i) => this[name].set(x.slice(this.scope.length + 1), values[i]));
+			return keys.map((x, i) => [x.slice(scope.length + 1), values[i]]);
+		};
+		for (const name of ["drafts", "shown"]) for (const [path, value] of await readAll(name, this.scope)) this[name].set(path, value);
+		// Until 0.3.2, a draft without a text was a file that is removed, but it was also made by mistake. Then nothing is shown as removed.
+		for (const [path, draft] of [...this.drafts]) if (!draft.blob && !draft.is_removed && typeof draft.text !== "string") {
+			const is_meant = this.shown.has(path) && this.shown.get(path).content === undefined;
+			await this.#keep(path, is_meant ? { is_removed: true, base: draft.base } : undefined);
+		}
+		// The older ones can be from another project. They belong to this one if they began from what its file has now.
+		if (this.older_scope) for (const [path, draft] of await readAll("drafts", this.older_scope)) {
+			const is_own = typeof draft.text === "string" && typeof draft.base === "string" && await this.place.read(path).catch(() => {}) === draft.base;
+			if (is_own && !this.drafts.has(path)) await this.#keep(path, draft);
+			if (is_own || typeof draft.text !== "string") await ask("drafts", "readwrite", x => x.delete(`${this.older_scope}|${path}`));
 		}
 		if (!this.place) {
 			const folder = await ask("folders", "readonly", x => x.get(this.scope));
@@ -164,8 +193,20 @@ export class Files {
 		try { await ask("drafts", "readwrite", x => draft ? x.put(draft, `${this.scope}|${path}`) : x.delete(`${this.scope}|${path}`)); } catch { /* there is no place left, or none at all */ }
 	}
 
+	// One after another, so the answer of a reading isn't older than what was saved before it
+	#inTurn(action) {
+		const result = this.#work.then(action);
+		this.#work = result.catch(() => {});
+		return result;
+	}
+
+	// Only one answer can be lost while the server is there. What is kept for that case is older.
+	async #ask(path) {
+		for (let i = 0; ; i++) try { return await this.place.read(path); } catch (error) { if (error.is_refused || i === 2) throw error; await new Promise(resolve => setTimeout(resolve, 200)); }
+	}
+
 	async #readPlace(path) {
-		if (this.place) try { const text = await this.place.read(path); this.#known.set(path, text); return text; } catch (error) { if (error.is_refused) throw error; this.#set("away"); }
+		if (this.place) try { return await this.#inTurn(async () => { const text = await this.#ask(path); this.#known.set(path, text); return text; }); } catch (error) { if (error.is_refused) throw error; this.#set("away"); }
 		const text = await this.readKept(path);
 		this.#known.set(path, text);
 		return text;
@@ -177,15 +218,32 @@ export class Files {
 		return draft ? draft.text : this.#readPlace(path);
 	}
 
-	/** Takes a new text for a file. Nothing, if it should be removed. */
-	async write(path, text) {
-		const draft = this.drafts.get(path);
-		if (!draft && !this.#known.has(path)) await this.#readPlace(path);
-		const base = draft ? draft.base : this.#known.get(path);
-		if (text === base && !this.conflicts.has(path)) await this.#keep(path);
-		else await this.#keep(path, { text, base });
+	/** Takes a new text for a file. If it was written on an older text than the one that is here now, `from`, the two are joined. */
+	async write(path, text, from) {
+		if (typeof text !== "string") throw new Error(`There is no text for ${path}.`);
+		await this.#change(path, { text }, from);
+	}
+
+	/** Removes a file. */
+	remove(path) { return this.#change(path, { is_removed: true }); }
+
+	async #change(path, change, from) {
+		if (!this.drafts.has(path) && !this.#known.has(path)) await this.#readPlace(path);
+		const draft = this.drafts.get(path), base = draft ? draft.base : this.#known.get(path);
+		const now = draft ? draft.text : base;
+		let is_joined = false;
+		if (from !== undefined && now !== undefined && now !== from && !this.conflicts.has(path)) {
+			const text = joinChanges(from, change.text, now);
+			if (text === undefined) return this.oppose(path, change.text, from, now);
+			is_joined = text !== change.text;
+			change = { text };
+		}
+		// What is taken back has to be sent too, if the file can have the change already
+		const is_as_before = change.text === base && !change.is_removed && !this.conflicts.has(path) && !draft?.sent;
+		await this.#keep(path, is_as_before ? undefined : { ...change, base, ...draft?.sent && { sent: draft.sent } });
+		if (is_joined) this.#tell({ joined: path, text: change.text });
 		await this.send();
-		await this.#show(path, text);
+		await this.#show(path, change.text);
 	}
 
 	/** Keeps a picture. The address can be another one than the wanted one, if there is already such a file. */
@@ -201,44 +259,56 @@ export class Files {
 	}
 
 	/** Sends what waits here. One file after another, so no change comes before an older one. */
-	send() { return this.#work = this.#work.then(() => this.#send()).catch(error => { this.#set("refused", error.message); }); }
+	send() { return this.#inTurn(() => this.#send()).catch(error => { this.#set("refused", error.message); }); }
 	async #send() {
 		if (!this.place) return this.#set(this.drafts.size ? "kept" : "saved");
-		for (const [path, draft] of [...this.drafts]) {
-			if (this.conflicts.has(path)) continue;
-			this.#set("saving");
+		this.refused.clear();
+		for (const path of [...this.drafts.keys()]) {
+			const draft = this.drafts.get(path);
+			if (!draft || this.conflicts.has(path)) continue;
+			if (this.state !== "away") this.#set("saving");
 			let result;
-			const is_sent = this.#sent.has(path) ? { text: this.#sent.get(path) } : undefined;
+			const is_again = draft.sent?.includes(draft.text);
+			if (!draft.blob && !is_again) await this.#mark(path, x => [...x, draft.text].slice(-20));
 			try {
-				result = draft.blob ? { path: await this.place.add(path, draft.blob) } : draft.text === undefined ? await this.place.remove(path, draft.base) : (this.#sent.set(path, draft.text), await this.place.write(path, draft.text, draft.base));
+				result = draft.blob ? { path: await this.place.add(path, draft.blob) } : draft.is_removed ? await this.place.remove(path, draft.base) : await this.place.write(path, draft.text, draft.base);
 			}
 			catch (error) {
-				if (error.is_refused) is_sent ? this.#sent.set(path, is_sent.text) : this.#sent.delete(path); // it wasn't taken
-				if (error.is_refused || error.name === "NotAllowedError") { this.#set(error.is_locked ? "locked" : "refused", error.message); return; }
+				if (error.is_refused && !is_again) await this.#mark(path, x => x.filter(y => y !== draft.text)); // it wasn't taken
+				if (error.is_locked) return this.#set("locked", error.message);
+				if (error.is_refused || error.name === "NotAllowedError") { this.refused.set(path, error.message); continue; }
 				return this.#set("away");
 			}
+			const now = this.drafts.get(path); // it can be written on in the meantime, or be gone
 			if (!("theirs" in result)) {
-				this.#sent.delete(path);
 				this.#known.set(path, draft.text);
-				const now = this.drafts.get(path);
-				await this.#keep(path, now === draft ? undefined : { ...now, base: draft.text }); // it was written on in the meantime
-				if (now !== draft) return this.#send();
+				await this.#keep(path, now && now !== draft ? { ...now, base: draft.text, sent: undefined } : undefined);
+				if (now && now !== draft) return this.#send();
 				this.#tell({ sent: path });
 				continue;
 			}
-			this.#sent.delete(path);
-			if (is_sent && result.theirs === is_sent.text) { await this.#keep(path, { ...draft, base: result.theirs }); return this.#send(); }
+			if (!now) { this.#known.set(path, result.theirs); continue; }
+			if (now.sent?.includes(result.theirs) && now.text !== result.theirs) { await this.#keep(path, { ...now, base: result.theirs, sent: undefined }); return this.#send(); }
 			await this.#meet(path, result.theirs);
 		}
-		this.#set(this.conflicts.size ? "conflict" : "saved");
+		this.#set(this.conflicts.size ? "conflict" : this.refused.size ? "refused" : "saved", [...this.refused.values()].join(" "));
+	}
+
+	// Remembers what is sent, in the same draft, as it is compared with what is written in the meantime
+	async #mark(path, change) {
+		const draft = this.drafts.get(path);
+		if (!draft) return;
+		const sent = change(draft.sent ?? []);
+		draft.sent = sent.length ? sent : undefined;
+		await this.#keep(path, draft);
 	}
 
 	// The file is another one than the one that was changed here
 	async #meet(path, theirs) {
 		const draft = this.drafts.get(path);
 		this.#known.set(path, theirs);
-		if (draft.text === theirs) { await this.#keep(path); this.#tell({ sent: path }); return; }
-		const joined = draft.text === undefined || theirs === undefined || draft.base === undefined ? undefined : joinChanges(draft.base, draft.text, theirs);
+		if (draft.text === theirs && !(draft.is_removed && theirs !== undefined)) { await this.#keep(path); this.#tell({ sent: path }); return; }
+		const joined = draft.is_removed || theirs === undefined || draft.base === undefined ? undefined : joinChanges(nearestOf(theirs, [draft.base, ...draft.sent ?? []].filter(x => x !== undefined)), draft.text, theirs);
 		if (joined === undefined) { this.conflicts.set(path, { theirs }); this.#tell({ conflict: path }); return; }
 		await this.#keep(path, { text: joined, base: theirs });
 		this.#tell({ joined: path, text: joined });
@@ -258,19 +328,27 @@ export class Files {
 		const { theirs } = this.conflicts.get(path);
 		this.conflicts.delete(path);
 		await this.#keep(path, text === theirs ? undefined : { text, base: theirs });
-		this.#tell({ joined: path, text });
+		this.#tell({ joined: path, text, is_chosen: true });
 		await this.send();
+	}
+
+	/** Forgets what waits here for a file, so it stays as it is at its place. */
+	async drop(path) {
+		await this.#keep(path);
+		this.conflicts.delete(path);
+		this.shown.delete(path);
+		await ask("shown", "readwrite", x => x.delete(`${this.scope}|${path}`));
+		await this.send();
+		this.#tell({ joined: path, text: await this.#readPlace(path), is_chosen: true });
 	}
 
 	/** Looks whether a file was changed at its place. */
 	async look(path) {
 		if (!this.place) return;
-		let now;
-		const before = this.#known.get(path);
-		try { now = await this.place.read(path); } catch { return; }
+		let now, before;
+		try { await this.#inTurn(async () => { before = this.#known.get(path); now = await this.place.read(path); if (!this.drafts.has(path)) this.#known.set(path, now); }); } catch { return; }
 		if (now === before) { if (this.drafts.size) this.send(); return; }
 		if (this.drafts.has(path)) { this.conflicts.delete(path); return this.send(); }
-		this.#known.set(path, now);
 		this.#tell({ joined: path, text: now });
 	}
 
@@ -293,6 +371,7 @@ export class Files {
 		for (const x of [...this.drafts.keys()]) await this.#keep(x);
 		await this.forget();
 		this.conflicts.clear();
+		this.refused.clear();
 		this.#known.clear();
 		this.#set("saved");
 	}

@@ -54,7 +54,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 	const [menu, setMenu] = useState(null); // { type, at, chosen, query }
 	const [chosen, setChosen] = useState([]); // blocks that are selected together
 	const [hovered, setHovered] = useState(), [drop, setDrop] = useState(), [bubble, setBubble] = useState(), [message, setMessage] = useState();
-	const aim = useRef(null), first_cell = useRef();
+	const aim = useRef(null), first_cell = useRef(undefined);
 	const kind = active && kindOf(active.value, options);
 	const is_table = kind?.kind === "table" && !active.is_source;
 
@@ -131,6 +131,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		else addEventListener("pointerup", place, { once: true });
 	}, [active?.id, begin, end, selected, editor.version]);
 	const is_pressed = useRef(false);
+	const in_field = useRef(false); // whether the person writes into a field of a formula, and not into its source
 
 	const wrap = (mark, after = mark, empty) => { editor.wrap(mark, after, empty); };
 	function link() {
@@ -440,7 +441,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 		const is_mono = ["code", "math", "html", "table"].includes(kind.kind);
 		const tag = kind.kind === "heading" ? `h${Math.min(6, (block?.level ?? 1) + shift)}` : kind.kind === "paragraph" ? "p" : kind.kind === "quote" ? "blockquote" : "div";
 		return <>
-			<Source key={`${active.id} ${tag}`} as={tag} value={value} html={htmlOf(decorate(value, kind.kind, options))} selection={menu?.is_focused ? undefined : selection} label={LABELS[kind.kind]} spellCheck={is_mono ? false : undefined}
+			<Source key={`${active.id} ${tag}`} as={tag} value={value} html={htmlOf(decorate(value, kind.kind, options))} selection={menu?.is_focused || in_field.current ? undefined : selection} label={LABELS[kind.kind]} spellCheck={is_mono ? false : undefined}
 				className={`${kind.kind}-source${is_mono ? " is-mono" : ""}${kind.kind === "note" ? ` note ${block?.kind ?? ""}` : ""}`} placeholder={chunks.length < 2 ? placeholder : "Write, or press / for more"}
 				onInput={type} onCaret={onCaret} onEnter={is_soft => {
 					const at = editor.active.selection[0] - (formula?.begin ?? 0); // the caret can be newer than what is drawn
@@ -448,7 +449,8 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 					editor.enter(is_soft);
 				}} onBackspace={() => editor.backspace()} onDelete={() => editor.deleteForward()}
 				onWrap={has_marks ? wrap : undefined} onUndo={is_redo => { is_redo ? editor.redo() : editor.undo(); }} onPaste={paste} onKeyDown={press}/>
-			{formula && <FormulaTools formula={formula.text} at={begin - formula.begin} is_block={kind.kind === "math"} drawMath={drawMath} onInsert={x => template(x)} onChange={changeFormula}/>}
+			{formula && <FormulaTools formula={formula.text} at={begin - formula.begin} is_block={kind.kind === "math"} drawMath={drawMath} onInsert={x => template(x)} onChange={changeFormula} onCaret={(a, b) => editor.caret(formula.begin + a, formula.begin + b)}
+				onLeave={x => editor.select(formula.begin + x)} onUndo={is_redo => { is_redo ? editor.redo() : editor.undo(); }} in_field={in_field}/>}
 		</>;
 	};
 	const Handle = ({ id }) => <div className="handle">
