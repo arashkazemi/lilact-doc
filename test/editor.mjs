@@ -775,7 +775,9 @@ const TESTS = {
 			await area.fill(":root { --accent: rgb(200, 30, 60); }");
 			await until(() => frame.locator(":root").evaluate(x => getComputedStyle(x).getPropertyValue("--accent") === "rgb(200, 30, 60)"), "it has the color");
 			await until(() => read("doc-theme/style.css"), "it is written");
+			await page.evaluate(() => { window.is_same = true; });
 			await page.getByRole("button", { name: "Close", exact: true }).click();
+			await until(() => page.evaluate(() => !window.is_same && document.readyState === "complete"), "the page is loaded again");
 			await page.locator("header #mine").waitFor();
 			assert.equal(await page.locator(".preview").count(), 0);
 			assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent")), "rgb(200, 30, 60)");
@@ -841,8 +843,9 @@ export default () => {
 			await page.evaluate(() => { localStorage.setItem("secret", "key"); sessionStorage.setItem("secret", "key"); });
 			await page.goto(`${url}closed.html`);
 			const frame = page.frameLocator(".live iframe").first();
-			await until(async () => /done/.test(await frame.locator("#list").textContent()), "the example runs");
-			assert.equal(await frame.locator("#list").textContent(), "done kept 2");
+			let list;
+			await until(async () => /done/.test(list = await frame.locator("#list").textContent()), "the example runs"); // it begins again when the editor takes the text
+			assert.equal(list, "done kept 2");
 			assert.equal(await frame.locator("button").textContent(), "Press");
 			assert.match(page.url(), /closed\.html$/);
 
@@ -873,7 +876,7 @@ export default () => {
 	async "an example runs, even if a file of it doesn't come at first"(page) {
 		await withProject(async ({ begin }) => {
 			let failed = 0;
-			await page.route(/\/assets\/(?:libraries|source)\//, route => failed++ < 4 ? route.abort() : route.continue());
+			await page.route(/\/assets\/(?:libraries|source)\//, route => failed++ < 2 ? route.abort() : route.continue()); // a file is tried three times
 			await page.goto(begin.replace("#", "start.html#"));
 			await page.frameLocator(".live iframe").first().getByText("Pressed 0 times").waitFor();
 			assert.ok(failed > 0);
