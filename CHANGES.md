@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.9
+
+- On a phone, the list of the pages could slide away for a moment while a page was opened.
+
 ## 0.3.8
 
 - If a file for the live examples couldn't be loaded once, no example of the page ran until it was opened again. Now it is tried again, and the examples tell it if a file really can't be loaded.

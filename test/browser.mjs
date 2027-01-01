@@ -87,9 +87,17 @@ const TESTS = {
 		await page.waitForURL(/api\/Button\.html/);
 	},
 	async "the menu on a phone"(page) {
+		// nothing slides away if the window gets narrow, as some browsers begin with a wide one
+		await page.setViewportSize({ width: 1200, height: 780 });
+		await page.goto(`${address}api/Button.html`);
+		assert.equal(await page.locator("#sidebar").isVisible(), true);
+		await page.setViewportSize({ width: 390, height: 780 });
+		assert.equal(await page.evaluate(() => document.querySelector("#sidebar").getAnimations().length), 0);
+
 		await page.goto(`${address}api/Button.html`);
 		assert.equal(await page.locator("#sidebar").isVisible(), false);
 		await page.locator("[data-menu]").click();
+		assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#sidebar")).transitionDuration.startsWith("0.18s")), true); // here it does
 		await page.locator("#sidebar").getByText("First steps").click();
 		await page.waitForURL(/start\.html$/);
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing is wider than the screen");

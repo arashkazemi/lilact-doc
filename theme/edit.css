@@ -269,7 +269,8 @@
 @media (min-width: 1000px) { .has-panel .columns { grid-template-columns: var(--side-width) minmax(0, 1fr); max-width: none; padding-right: 400px; } }
 @media (min-width: 1000px) and (max-width: 1199px) { .has-panel .columns { grid-template-columns: minmax(0, 1fr); } /* the pages come over the text then, as on a phone */
 	.has-panel .only-narrow { display: grid; }
-	.has-panel .sidebar { position: fixed; align-self: stretch; inset: 60px auto 0 0; z-index: 6; width: 320px; height: auto; max-height: none; background: var(--page); visibility: hidden; transform: translateX(-100%); transition: transform .18s ease-out, visibility .18s; }
+	.has-panel .sidebar { position: fixed; align-self: stretch; inset: 60px auto 0 0; z-index: 6; width: 320px; height: auto; max-height: none; background: var(--page); visibility: hidden; transform: translateX(-100%); }
+	.has-panel .menu-used .sidebar { transition: transform .18s ease-out, visibility .18s; }
 	.has-panel .menu-open .sidebar { visibility: visible; transform: none; box-shadow: 0 0 0 100vmax #0008; }
 }
 @media (max-width: 999px) { .edit-panel { width: min(100vw, 480px); box-shadow: 0 0 60px #0006; } }
@@ -339,7 +340,8 @@
 @media (min-width: 1000px) {
 	.has-code .columns { grid-template-columns: minmax(0, 1fr); max-width: none; padding-right: var(--code-width); }
 	.has-code .only-narrow { display: grid; }
-	.has-code .sidebar { position: fixed; align-self: stretch; inset: 60px auto 0 0; z-index: 6; width: 320px; height: auto; max-height: none; background: var(--page); visibility: hidden; transform: translateX(-100%); transition: transform .18s ease-out, visibility .18s; }
+	.has-code .sidebar { position: fixed; align-self: stretch; inset: 60px auto 0 0; z-index: 6; width: 320px; height: auto; max-height: none; background: var(--page); visibility: hidden; transform: translateX(-100%); }
+	.has-code .menu-used .sidebar { transition: transform .18s ease-out, visibility .18s; }
 	.has-code .menu-open .sidebar { visibility: visible; transform: none; box-shadow: 0 0 0 100vmax #0008; }
 	.has-code :is(.preview, .app-view) { width: calc(100% - var(--code-width)); }
 	.has-code:has(.preview) .code-panel { z-index: 8; top: 0; }

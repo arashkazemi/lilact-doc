@@ -7,7 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm install
+      - run: npm install # this also builds the editor
       - run: npm test
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:browser
+      - run: node test/browser.mjs
+      - run: node test/editor.mjs
+        if: ${{ !cancelled() }} # also if the one before fails

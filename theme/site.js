@@ -16,6 +16,7 @@
 	// The index at the side
 	const sidebar = $("#sidebar"), menu = $("[data-menu]");
 	const setMenu = is_open => {
+		if (is_open) document.body.classList.add("menu-used");
 		document.body.classList.toggle("menu-open", is_open);
 		menu?.setAttribute("aria-expanded", is_open);
 	};
