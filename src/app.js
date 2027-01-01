@@ -6,12 +6,19 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { isSecretFile } from "./secrets.js";
 import { isOwnHost, listen, typeOf } from "./serve.js";
 
 const PLACES = ["index.html", "public/index.html", "static/index.html", "www/index.html", "demo/index.html"];
 const FOLLOW = `<script>{\n${fs.readFileSync(new URL("follow.js", import.meta.url), "utf8")}}</script>`;
+
+// The panel that Lilact loads from beside itself. Only some builds put it there, so otherwise it is the one of the Lilact of the project, or of this package.
+const INSPECTOR = /(?:^|\/)lilact\.inspector\.min\.js$/;
+function findInspector(root) {
+	for (const from of [path.join(root, "package.json"), import.meta.url]) try { return createRequire(from).resolve("lilact/inspector"); } catch { /* it has none, or an older one */ }
+}
 
 /** The page of a project: the given one, which can also be an address, or one at a usual place. */
 export function findApp(root, wanted) {
@@ -63,6 +70,7 @@ export async function serveApp(root, page, { port, from }) {
 
 		let place = placeOf(name);
 		if (place && fs.statSync(place, { throwIfNoEntry: false })?.isDirectory()) place = name ? path.join(place, "index.html") : file;
+		if (place && INSPECTOR.test(name) && !stateOf(place)) place = findInspector(root);
 		if (place) used.set(place, stateOf(place));
 		// The pages that a router makes aren't files
 		if (place && !used.get(place) && request.headers.accept?.includes("text/html") && !path.extname(name)) used.set(place = file, stateOf(file));

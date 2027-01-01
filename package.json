@@ -1,6 +1,6 @@
 {
   "name": "lilact-doc",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, an assistant with the model of your choice, templates in JSX, live examples, formulas, and a search that works on phones.",
   "type": "module",
   "license": "BSD-2-Clause",

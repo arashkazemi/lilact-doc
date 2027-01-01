@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.3
+
+- The button for the [inspector](README.md#your-app) also works if the bundle of your app was made without `--hot`. The inspector wasn't beside it then, and only a message came.
+
 ## 0.4.2
 
 - **[Beginning a project](README.md#beginning-a-project):** in an empty folder, `--edit` asks what the project begins with: a small app, only documentation, or a template. That can be a public repository of GitHub, GitLab or Codeberg, or a folder in it, a package of npm, or a folder of your computer. You see what is in it before something is written, and nothing of it runs before you install its packages. With `--files`, that is a button. `--template owner/repo` chooses it in the command line.

@@ -922,7 +922,7 @@ const TESTS = {
 	async "--files: the app takes what is new"(page) {
 		const prepare = folder => {
 			fs.mkdirSync(path.join(folder, "public"));
-			for (const [x, y] of Object.entries({ "lilact.js": "lilact.min.js", "lilact.inspector.min.js": "lilact.inspector.min.js" })) fs.copyFileSync(path.join(root, "node_modules/lilact/dist", y), path.join(folder, "public", x));
+			fs.copyFileSync(path.join(root, "node_modules/lilact/dist/lilact.min.js"), path.join(folder, "public/lilact.js")); // its inspector isn't beside it, as after a usual build
 			fs.writeFileSync(path.join(folder, "public/index.html"), "<!doctype html><link rel=\"stylesheet\" href=\"a.css\"><body><div id=\"app\"></div><script type=\"module\" src=\"lilact.js\"></script><script type=\"text/jsx\" src=\"main.jsx\"></script>");
 			fs.writeFileSync(path.join(folder, "public/a.css"), "button { color: rgb(1, 2, 3) }");
 			fs.writeFileSync(path.join(folder, "public/main.jsx"), "import { Count } from './Count.jsx'; Lilact.createRoot(document.getElementById('app')).render(<Count/>);");

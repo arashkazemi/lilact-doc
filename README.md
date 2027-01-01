@@ -191,7 +191,7 @@ Another command can be in the [options](#options), like `"bundler": "npx vite bu
 
 *Docs* and *App*, beside the name of the project, choose what is shown: its documentation, or the page of the project itself. The code stays at the side. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://arashkazemi.github.io/lilact/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
 
-While the app is shown, the button with the pointer opens the [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn. It is for the apps that use Lilact 1.6 or newer. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> in the app does the same while its debug mode is on.
+While the app is shown, the button with the pointer opens the [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn. It is for the apps that use Lilact 1.6 or newer. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> in the app does the same while its debug mode is on. If the app has another server, add `import "lilact/inspector"` to the code that is only for the development, unless its bundler puts the inspector beside the bundle.
 
 It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 
