@@ -363,6 +363,7 @@ const TESTS = {
 			assert.equal(tab.url(), "https://example.com/there");
 			await tab.close();
 			await link("part").hover();
+			await bar.getByText("#part").waitFor(); // the one of the link before stays for a moment, so the mouse can reach it over another link
 			await bar.getByRole("button", { name: "Open the link" }).click();
 			await page.waitForURL(`${url}start.html#part`);
 			await link("the formulas").click();
