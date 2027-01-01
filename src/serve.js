@@ -20,6 +20,11 @@ export async function listen(server, port) {
 	}
 }
 
+const escapeValue = text => text.replace(/[&"<>]/g, x => `&#${x.charCodeAt(0)};`);
+
+// What only who has the token can ask for, see template.js and packages.js. The commands tell by themselves how they go.
+const OTHERS = ["look", "begin", "install", "packages", "newerPackages", "searchPackages", "changePackages"];
+
 /** Two hours. */
 export const TOKEN_TIME = 2 * 60 * 60 * 1000;
 
@@ -74,7 +79,7 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {},
 			...!is_page && /\.js(?:on)?$/.test(name) && { "Cross-Origin-Resource-Policy": "same-origin" }, // another site can't load them as its own scripts
 		});
 		// In the pages that can write, only the scripts of the site run, and none that is in a text
-		const withToken = text => { const end = text.indexOf("</head>"); return text.slice(0, end).replace("<html ", `<html data-token="${token}" data-project="${project.id}"${project.is_whole ? " data-files" : ""}${project.has_app ? " data-app" : ""} `).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) + text.slice(end); };
+		const withToken = text => { const end = text.indexOf("</head>"); return text.slice(0, end).replace("<html ", `<html data-token="${token}" data-project="${project.id}"${project.is_whole ? " data-files" : ""}${project.has_app ? " data-app" : ""}${project.is_new ? ` data-new="${escapeValue(project.wanted ?? "")}"` : ""} `).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) + text.slice(end); };
 		response.end(file.copy ? fs.readFileSync(file.copy) : is_edited ? withToken(file) : file);
 	});
 
@@ -87,16 +92,16 @@ export async function serve(getFiles, port = 4400, project, onChange = () => {},
 			let size = 0;
 			for await (const x of request) { if ((size += x.length) > 1e8) return send(413, { error: "It is too large." }); parts.push(x); }
 			const { action, ...options } = JSON.parse(Buffer.concat(parts).toString("utf8"));
-			if (!["read", "write", "remove", "rename", "add", "find", "list", "check", "app", "unlock", "renew"].includes(action)) return send(400, { error: "It isn't known." });
+			if (!["read", "write", "remove", "rename", "add", "find", "list", "check", "app", "unlock", "renew", ...OTHERS].includes(action) || !(action in project) && !["unlock", "renew"].includes(action)) return send(400, { error: "It isn't known." });
 			if (action === "renew") { // the answer doesn't have it: only who sees the command line can go on
 				if (!onToken) return send(400, { error: "It can't be shown again." });
 				if (Date.now() - renewed_at > 1000) { renewed_at = Date.now(); ends_at = renewed_at + token_time; onToken(key = makeKey()); }
 				return send(200, {});
 			}
-			const is_reading = ["read", "find", "list", "check", "app"].includes(action);
-			if ((!is_reading || project.isPrivate?.(action, options.path)) && !isAllowed(request)) {
+			const is_reading = ["read", "find", "list", "check", "app", ...OTHERS].includes(action) && action !== "begin"; // they change no text
+			if ((!is_reading || OTHERS.includes(action) || project.isPrivate?.(action, options.path)) && !isAllowed(request)) {
 				const is_expired = isKnown(request);
-				return send(401, { error: is_expired ? "This token has expired. Print a new one." : `${is_reading ? "This" : "Saving"} needs the token that the command line shows.`, is_locked: true, is_expired });
+				return send(401, { error: is_expired ? "This token has expired. Print a new one." : `${is_reading || action === "begin" ? "This" : "Saving"} needs the token that the command line shows.`, is_locked: true, is_expired });
 			}
 			if (action === "unlock") return send(200, { time: Number.isFinite(token_time) ? ends_at - Date.now() : undefined });
 			const result = await project[action](options);

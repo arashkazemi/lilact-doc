@@ -36,6 +36,9 @@ const SHAPES = {
 	page: line("M6 4h8l4 4v12H6zM14 4v4h4"),
 	assistant: line("M5 5h14v11h-7l-4 4v-4H5zM9 9h6M9 12h4"),
 	outside: line("M8 5h11v11M19 5L6 18"),
+	box: line("M12 4l7.5 4v8L12 20l-7.5-4V8zM4.5 8l7.5 4 7.5-4M12 12v8"),
+	window: line("M4 5h16v14H4zM4 9h16M7 7h.01M9.5 7h.01"),
+	inspect: line("M11 19H5V5h14v6M13 13l8 3-3.5 1.5L16 21z"),
 	back: line("M15 5l-7 7 7 7"),
 	close: line("M6 6l12 12M18 6L6 18"),
 };

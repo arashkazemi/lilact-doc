@@ -82,6 +82,7 @@ function Member({ member, entry }) {
 
 export function SourceLink({ source }) {
 	const { doc } = useSite();
-	const href = doc.sourceLink(source);
-	return href ? <a className="source" href={href} rel="noopener" title={`${source.path}, line ${source.line}`}><Icon name="code"/>Source</a> : null;
+	const href = doc.sourceLink(source), place = doc.sourcePlace(source), title = `${source.path}, line ${source.line}`;
+	if (href) return <a className="source" href={href} rel="noopener" title={title} data-source={place}><Icon name="code"/>Source</a>;
+	return place ? <button type="button" className="source" title={title} data-source={place}><Icon name="code"/>Source</button> : null;
 }

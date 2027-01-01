@@ -26,3 +26,15 @@ new EventSource("/lilact-doc-changes").onmessage = async ({ data }) => {
 	}
 	catch (error) { console.error(error); location.reload(); }
 };
+// The button for the inspector is in the page around this one
+addEventListener("message", async ({ data, origin, source }) => {
+	if (data !== "lilact-doc-inspector" || source !== parent || source === window || new URL(origin).hostname !== location.hostname) return;
+	let problem = "";
+	try {
+		const { Lilact } = globalThis, open = Lilact?.toggleInspector ?? Lilact?.openInspector;
+		if (!open) throw new Error(Lilact ? "The inspector is in Lilact 1.6 and newer." : "The inspector is for the apps that use Lilact, and this page doesn't.");
+		await open();
+	}
+	catch (error) { problem = error.message; }
+	source.postMessage({ lilact_doc_inspector: problem }, origin);
+});

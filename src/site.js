@@ -87,6 +87,9 @@ export function makeDrawer(doc, { theme = () => {}, base }, options = {}, assetO
 		return doc.repository && `${doc.repository.url}/blob/${options.gitRevision ?? doc.repository.branch ?? "HEAD"}/${doc.repository.folder ? `${doc.repository.folder}/` : ""}${path}#L${line}`;
 	};
 
+	/** What shows the source beside the page, if that is possible: the path and the line. */
+	doc.sourcePlace = ({ path, line }) => options.has_sources && !options.disableSources ? `${path}:${line}` : undefined;
+
 	/** Everything that the templates of a page can ask for. */
 	function siteOf(page) {
 		const root = "../".repeat(page.href.split("/").length - 1);

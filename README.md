@@ -51,6 +51,8 @@ It finds these by itself:
 | The code | what `package.json` gives to others: `exports`, `module`, `main` or `types`. If this is a file that is made, like `dist/index.js`, its source in `src` is used |
 | The options | `lilact-doc.json`, if there is one. Otherwise, the ones of [typedoc](#coming-from-typedoc) |
 
+If there is nothing yet, [begin a project](#beginning-a-project) with `npx lilact-doc --edit` in an empty folder.
+
 A folder that has no code is fine too. All of its Markdown files become a site, so it is also good for notes and books.
 
 ## Writing in the browser
@@ -160,6 +162,7 @@ The button with the brackets at the top now opens the files at the side: the cod
 - **It is saved while you write**, and the page takes the change over without being loaded again: its texts, its types and its live examples.
 - **A mistake isn't saved.** Its line is marked, and the file stays as it was until you correct it, so the bundler and the page always have something that works. *Save it anyway* is there too.
 - **Files** can be made with the plus, and renamed or removed below the code. Write a part of a name and press <kbd>Enter</kbd> to open a file.
+- **What can come next** is offered while you write, and by <kbd>Ctrl</kbd> <kbd>Space</kbd>: the names in the file, the components, hooks and functions of the project, the props of a component and the values that they can have, the files and packages for an import, tags, attributes and styles. What isn't imported yet is imported by choosing it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click takes it, and <kbd>Escape</kbd> closes the list. It doesn't know the types of everything, so after a dot it shows what is usual.
 - **The keys:** <kbd>Tab</kbd> and <kbd>Shift</kbd> <kbd>Tab</kbd> move lines, <kbd>Ctrl</kbd> <kbd>/</kbd> makes a comment, <kbd>Ctrl</kbd> <kbd>S</kbd> saves at once. <kbd>Escape</kbd> and then <kbd>Tab</kbd> leaves the code.
 
 **It is a switch of its own, because who can change the code can run something on your computer.** So whoever has the token can do that too. Without the token, these files can't even be read. What git ignores, `.git`, `node_modules`, and files like `.env` and private keys can't be opened at all, and nothing outside of the folder.
@@ -167,6 +170,12 @@ The button with the brackets at the top now opens the files at the side: the cod
 #### The templates
 
 *Templates of these pages* has all the [templates](#templates) and `style.css`. The page is drawn with your change while you write, before anything is saved. The first change makes your own copy in `doc-theme`, so `--eject` isn't needed, and *Use the original* removes it again. If a template has a mistake, also one that only shows when it is drawn, or one that never comes to an end, you see its line, and the last good page stays.
+
+#### The packages
+
+*Packages*, above the files, shows what the project uses from npm, and what of it isn't installed yet. Write a name to add one, like `zustand` or `react@19`. The names that are like it are suggested, and *Only for development* puts it there. *Look for newer versions* shows what can be updated.
+
+It uses the package manager of your project, npm, pnpm, yarn or bun, by its lock file, and you see what that says. Only the names of packages are taken, no addresses. Installing can run scripts of a package on your computer, as it does in the terminal, so look at the name before you press *Install*. The suggestions ask the registry of npm for what you have written.
 
 #### The bundler
 
@@ -180,9 +189,9 @@ Another command can be in the [options](#options), like `"bundler": "npx vite bu
 
 #### Your app
 
-The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://arashkazemi.github.io/lilact/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
+*Docs* and *App*, beside the name of the project, choose what is shown: its documentation, or the page of the project itself. The code stays at the side. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://arashkazemi.github.io/lilact/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
 
-With Lilact 1.6, a click into the app and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> open its [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn.
+While the app is shown, the button with the pointer opens the [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn. It is for the apps that use Lilact 1.6 or newer. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> in the app does the same while its debug mode is on.
 
 It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 
@@ -192,9 +201,44 @@ It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, al
 
 The app has a port of its own, so for the browser it is another site: its scripts can't see the token, and can't change your files. Only who has the token gets its address, and hidden files and secrets are never given.
 
+### Beginning a project
+
+```bash
+mkdir my-shop && cd my-shop
+npx lilact-doc --edit --files
+```
+
+In an empty folder, the page asks what the project begins with:
+
+![The page of an empty folder](pictures/start.png)
+
+- **App** is the small project of `npm create lilact`, with an app in TypeScript and its documentation.
+- **Only documentation** is a first page and the folder `docs`.
+- **From a template** takes any of these:
+
+| | |
+|---|---|
+| `owner/repo` | a public repository of GitHub |
+| `owner/repo/folder`, `owner/repo#branch` | a folder in it, or another branch or tag. Both can be together |
+| `https://gitlab.com/owner/repo` | an address of GitHub, GitLab or Codeberg, also of a folder in a repository |
+| `npm:name`, `npm:name@1.2.0` | a package. From the ones for `npm create`, it is the folder `template` |
+| `../my-template`, `~/my-template` | a folder of your computer |
+
+Then you see its files and its commands, and give the project a name. Nothing is written before that. The name also comes into the `package.json`, and the address of the template's repository is removed from it.
+
+With `--files`, the next step is *Install the packages*. Then the [bundler](#the-bundler) starts, and the app opens. Without `--files`, the page tells the commands for it.
+
+A command can begin it too, for example in the README of your template. Every repository is one, so there is nothing to prepare:
+
+```bash
+npx lilact-doc --edit --files --template owner/repo
+```
+
+**A template is the code of somebody else.** So until you install its packages, only its files are written: its commands don't run, and its settings and its own templates of the pages aren't used. After that, it is a program like any other, so look at where it is from. What is in the folder before, like a `README.md` or a license, stays as it is. Links, and files that can have secrets or change how the packages are installed, like `.env` and `.npmrc`, are left out, and a template with a path that leads out of the folder is refused. No other tool is needed for the download, as lilact-doc reads the archive of the repository by itself.
+
 ### Only for writing
 
-It also works alone, in any folder. In an empty one, it begins with a new `README.md`:
+It also works alone, in any folder. In an empty one, choose *Only documentation* or *Begin with an empty page*:
 
 ```bash
 mkdir notes && cd notes
@@ -454,6 +498,16 @@ import { useState } from "react";
 
 **Beside the file.** The text of `Button.md` is added to the page of `Button.tsx`. It is a good place for long explanations, live examples and formulas.
 
+### The source
+
+*Source* beside a name shows its code at the side of the page, at the right line. <kbd>Ctrl</kbd> or <kbd>⌘</kbd> with the click opens it in the repository, and so does the arrow above the code.
+
+- **With `--edit`**, it can be changed there while the page is edited, and the page follows. This doesn't need `--files`. After *Done*, it is only for reading.
+- **With `--watch`**, it is the file on your computer.
+- **In a published site**, it is loaded from GitHub when somebody asks for it, so the code isn't a part of your site. If the repository isn't public or is somewhere else, the button is a link to it.
+
+`"disableSources": true` leaves it out. If you have an `Entry.jsx` of your own from an older version, its button stays a link. The [original](https://github.com/arashkazemi/lilact-doc/blob/HEAD/theme/Entry.jsx) shows what is new: `doc.sourcePlace` and `data-source`.
+
 ## Checking it
 
 ```bash
@@ -632,7 +686,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `app` | ● | [The page of the project](#your-app) that `--files` can show, or `false` | like `public/index.html` |
 | `assistant` | ● | [The assistant](#the-assistant): `false`, or its `model`, `instructions`, `actions` and `published` | only with `--edit` |
 
-The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, [`--token-time <time>`](#the-token) [`--files`](#all-the-files-of-the-project) for `--edit`, [`--github`](#publishing-it), and `--help`.
+The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, [`--token-time <time>`](#the-token) [`--files`](#all-the-files-of-the-project) and [`--template <place>`](#beginning-a-project) for `--edit`, [`--github`](#publishing-it), and `--help`.
 
 ### Coming from typedoc
 

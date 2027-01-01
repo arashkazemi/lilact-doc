@@ -90,6 +90,7 @@ class App {
 				const events = new EventSource(new URL("lilact-doc-changes", this.root));
 				events.onmessage = async () => { this.region?.save.now(); await this.region?.saving; this.view.refresh(); for (const x of new Set([html.dataset.path, this.region?.place.path, this.project.code?.saved !== undefined && this.project.code.path])) if (x) this.files.look(x); if (this.project.has_files) globalThis.lilactDocLive?.refresh(); };
 				events.addEventListener("bundler", ({ data }) => this.project.set({ bundler: JSON.parse(data) }));
+				events.addEventListener("install", ({ data }) => this.project.set({ install: JSON.parse(data) }));
 				events.addEventListener("problem", ({ data }) => this.project.set({ build_problem: JSON.parse(data) ?? undefined }));
 				events.onopen = () => { if (this.files.drafts.size) this.files.send().then(() => this.saved()); };
 				events.onerror = () => { if (events.readyState === EventSource.CLOSED) setTimeout(listen, 2000); };
@@ -234,6 +235,19 @@ class App {
 		getProposals: () => [...this.proposals.values()],
 	};
 
+	/** Whether the folder is empty, and the person hasn't chosen an empty page. See Start.jsx. */
+	get is_new() {
+		if (this.kind !== "server" || html.dataset.new === undefined) return false;
+		try { return localStorage.getItem(`lilact-doc-empty:${this.scope}`) === null || Boolean(html.dataset.new); } catch { return !this.has_begun; }
+	}
+	endStart() {
+		this.has_begun = true;
+		delete html.dataset.new;
+		try { localStorage.setItem(`lilact-doc-empty:${this.scope}`, "1"); } catch { /* it isn't allowed */ }
+		this.setEditing(true);
+		this.tell();
+	}
+
 	setEditing(is_editing) {
 		if (is_editing === this.is_editing) return;
 		this.is_editing = is_editing;
@@ -254,6 +268,11 @@ class App {
 		if (href.startsWith(this.root) && !/\/assets\//.test(href)) this.view.visit(href); else open(href, "_blank", "noopener");
 	}
 	click(event) {
+		const source = event.target.closest?.("[data-source]");
+		if (source && !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+			event.preventDefault();
+			return void this.project.openSource(source.dataset.source);
+		}
 		const link = event.target.closest?.("a[href]");
 		if (link && !event.defaultPrevented && !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !link.target && !link.hasAttribute("download") && link.href.startsWith(this.root) && !/\/assets\//.test(link.href)) {
 			event.preventDefault();
@@ -408,15 +427,19 @@ export async function startEditing({ kind, token, is_asked }) {
 	(place ?? document.body).prepend(tools);
 	const beside = Object.assign(document.createElement("div"), { className: "edit-beside" }), brand = $(".top .brand");
 	if (brand) brand.after(beside); else tools.before(beside); // a header of one's own can be without it
+	const end = Object.assign(document.createElement("div"), { className: "edit-end" });
+	if (place) place.append(end); else tools.after(end);
 	const dialogs = document.body.appendChild(document.createElement("div"));
-	Lilact.createRoot(tools).render(<Tools app={app} beside={beside}/>);
+	Lilact.createRoot(tools).render(<Tools app={app} beside={beside} end={end}/>);
 	Lilact.createRoot(dialogs).render(<Dialogs app={app}/>);
 
 	let mode, has_panel;
 	try { mode = sessionStorage.getItem("lilact-doc-mode"); has_panel = sessionStorage.getItem("lilact-doc-panel") || new URL(location.href).searchParams.has("code") && sessionStorage.getItem("lilact-doc-assistant-login"); } catch { /* it isn't allowed */ }
+	if (app.is_new) return;
 	if (is_asked || mode === "edit" || kind === "server" && mode !== "read") app.setEditing(true);
 	if (has_panel) app.setPanel(true);
 	try { if (app.project.has_files && sessionStorage.getItem("lilact-doc-code")) app.project.setCode(true); } catch { /* as above */ }
+	try { if (sessionStorage.getItem("lilact-doc-show") && app.project.has_app) { sessionStorage.removeItem("lilact-doc-show"); app.project.setApp(true); } } catch { /* as above */ }
 	app.proposals.place();
 	if (is_asked && kind === "site" && !app.files.place && globalThis.navigator.serviceWorker === undefined) app.set({ problem: "This page isn't from a safe address (https), so what you write can't be shown in the other pages." });
 }

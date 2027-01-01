@@ -5,8 +5,10 @@
 import Lilact from "lilact";
 import { highlight } from "../highlight.js";
 import { placeIn } from "../write.js";
+import { complete, importFor, textOf } from "./complete.js";
+import { Menu, pressInMenu } from "./Menu.jsx";
 
-const { useLayoutEffect, useMemo, useRef } = Lilact;
+const { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } = Lilact;
 
 const LARGE = 150000; // without colors, it stays quick
 
@@ -31,15 +33,18 @@ const replaceRange = (field, begin, end, text) => { field.setSelectionRange(begi
  * @param {string} [props.label]
  * @param {boolean} [props.readOnly]
  * @param {{ message: string, line?: number }} [props.problem] - Its line is marked. The lines are counted from 0.
+ * @param {number} [props.mark] - The line that is meant.
  * @param {() => void} [props.onSave] - Ctrl+S
  * @param {() => void} [props.onEnter]
  * @param {() => void} [props.onLeave]
+ * @param {object} [props.known] - What the project has, for what is offered while a name is written. See complete.js.
  * @param {object} [props.editorRef] - Gets `goTo(line, column)`.
  */
-export function CodeEditor({ value, onChange, path = "code.js", label = "The code", readOnly = false, problem, onSave, onEnter, onLeave, editorRef }) {
-	const field = useRef(null), box = useRef(null), is_leaving = useRef(false);
+export function CodeEditor({ value, onChange, path = "code.js", label = "The code", readOnly = false, problem, mark, onSave, onEnter, onLeave, known, editorRef }) {
+	const field = useRef(null), box = useRef(null), colors = useRef(null), is_leaving = useRef(false), id = useId();
 	const language = languageOf(path), lines = useMemo(() => value.split("\n").length, [value]);
-	const colored = useMemo(() => value.length > LARGE ? value : highlight(value, language).map(({ text, kind }, i) => kind ? <span key={i} className={kind}>{text}</span> : text), [value, language]);
+	const tokens = useMemo(() => value.length > LARGE ? undefined : highlight(value, language), [value, language]);
+	const colored = useMemo(() => tokens?.map(({ text, kind }, i) => kind ? <span key={i} className={kind}>{text}</span> : text) ?? value, [tokens ?? value]);
 
 	// It isn't written while it is the same, so the browser keeps its undo
 	useLayoutEffect(() => {
@@ -50,6 +55,58 @@ export function CodeEditor({ value, onChange, path = "code.js", label = "The cod
 		if (document.activeElement === current) current.setSelectionRange(place(selectionStart), place(selectionEnd));
 	}, [value]);
 	useLayoutEffect(() => { if (editorRef) editorRef.current = { goTo }; });
+
+	/* What can come next. It is looked for after the code is drawn, as the list stands at the name. */
+	const [offer, drawOffer] = useState(), now = useRef(), is_wanted = useRef(false), is_open = offer !== undefined;
+	const setOffer = next => { now.current = next; drawOffer(next); }; // the next key can come before it is drawn
+	const close = () => { is_wanted.current = false; setOffer(); };
+	useLayoutEffect(() => { if (is_wanted.current) look(); }, [value]);
+	useEffect(() => { // the list goes with its name
+		if (!is_open) return;
+		const move = () => { const x = now.current, at = x && placeOf(x.from); setOffer(at && { ...x, at }); }, { current } = box;
+		current.addEventListener("scroll", move, { passive: true });
+		addEventListener("resize", move);
+		return () => { current.removeEventListener("scroll", move); removeEventListener("resize", move); };
+	}, [is_open]);
+
+	const latest = useRef();
+	latest.current = look;
+	function look(is_asked = false) {
+		is_wanted.current = false;
+		const { value, selectionStart: a, selectionEnd: b } = field.current, found = !readOnly && a === b && tokens && complete(value, a, { path, tokens, is_asked, known }), at = found && placeOf(found.from);
+		setOffer(at ? { ...found, at, chosen: 0 } : undefined);
+	}
+	// Where a place of the code is on the screen, if it can be seen
+	function placeOf(index) {
+		const before = field.current.value.slice(0, index), begin = before.lastIndexOf("\n") + 1, code = colors.current, range = document.createRange(), view = box.current.getBoundingClientRect();
+		const find = (place, set) => { const nodes = document.createTreeWalker(code, NodeFilter.SHOW_TEXT); for (let node; node = nodes.nextNode(); place -= node.length) if (place <= node.length) return set(node, place); };
+		find(begin, (x, y) => range.setStart(x, y));
+		find(index, (x, y) => range.setEnd(x, y));
+		const height = parseFloat(getComputedStyle(field.current).lineHeight), top = code.parentNode.getBoundingClientRect().top + parseFloat(getComputedStyle(code.parentNode).paddingTop) + (before.split("\n").length - 1) * height;
+		const left = begin === index ? code.parentNode.getBoundingClientRect().left : [...range.getClientRects()].at(-1)?.right;
+		return left >= view.left && left <= view.right && top + height > view.top && top < view.bottom ? { left, top, bottom: top + height } : undefined;
+	}
+	function pick(item) {
+		const { current } = field, { selectionStart: at, value } = current, { from } = now.current, { text, back } = textOf(item, value.slice(at)), { scrollTop, scrollLeft } = box.current;
+		current.focus({ preventScroll: true });
+		replaceRange(current, from, at, text);
+		close();
+		let caret = current.selectionStart - back, lines = 0;
+		const added = item.add && importFor(current.value, item.add);
+		if (added) {
+			replaceRange(current, added.at, added.at, added.text);
+			close();
+			if (added.at <= caret) { caret += added.text.length; lines = added.text.split("\n").length - 1; }
+			box.current.scrollTo({ top: scrollTop + lines * parseFloat(getComputedStyle(current).lineHeight), left: scrollLeft, behavior: "instant" });
+		}
+		current.setSelectionRange(caret, caret);
+		if (back) requestAnimationFrame(() => field.current && latest.current()); // the value of an attribute
+	}
+	const takeInput = ({ inputType, data }) => {
+		is_wanted.current = /^insert(?:Composition)?Text$/.test(inputType) && /(?:^.?|\w)[\w$.<\/"'@-]$/.test(data ?? "") || now.current && inputType === "deleteContentBackward";
+		if (!is_wanted.current) close();
+	};
+	const menuOf = x => x && { items: x.items, chosen: x.chosen, onChoose: chosen => now.current && setOffer({ ...now.current, chosen, is_moved: true }), onPick: pick, onClose: close };
 
 	function goTo(line, column = 0) {
 		const { current } = field, begin = current.value.split("\n").slice(0, line).reduce((sum, x) => sum + x.length + 1, 0);
@@ -63,6 +120,14 @@ export function CodeEditor({ value, onChange, path = "code.js", label = "The cod
 		const { key, shiftKey, altKey, isComposing } = event, is_command = event.ctrlKey || event.metaKey, { current } = field, { value, selectionStart: a, selectionEnd: b } = current;
 		const stop = action => { event.preventDefault(); action(); };
 		if (is_command && !altKey && key.toLowerCase() === "s") return stop(() => { event.stopPropagation(); onSave?.(); });
+		if (is_command && key === " " && !readOnly) return stop(() => look(true));
+		const offer = now.current;
+		if (offer && !is_command && !altKey && !isComposing) {
+			// Enter stays a new line, unless it is clear that one of the list is meant
+			const is_meant = value.slice(offer.from, a) === offer.text && (offer.is_moved || offer.is_sure || key === "Tab" && !offer.is_known);
+			if (!(shiftKey && key === "Tab") && (!/^(?:Enter|Tab)$/.test(key) || is_meant) && pressInMenu(event, menuOf(offer))) return;
+			if (/^(?:Enter|Tab|Arrow|Home|End|Page)/.test(key)) close();
+		}
 		if (key === "Escape") { is_leaving.current = true; return; }
 		if (readOnly || isComposing) return;
 		const from = value.lastIndexOf("\n", a - 1) + 1, end = value.indexOf("\n", b > a && value[b - 1] === "\n" ? b - 1 : b), to = end < 0 ? value.length : end;
@@ -83,12 +148,14 @@ export function CodeEditor({ value, onChange, path = "code.js", label = "The cod
 		if (key !== "Shift") is_leaving.current = false;
 	}
 
-	return <div ref={box} className="code-editor" onPointerDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); field.current.focus(); } }}>
+	return <><div ref={box} className="code-editor" onPointerDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); field.current.focus(); } }}>
 		<pre className="lines" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <span key={i} className={problem?.line === i ? "is-wrong" : undefined}>{i + 1}</span>)}</pre>
 		<div className="text">
-			<pre aria-hidden="true">{problem?.line !== undefined && <mark style={{ top: `calc(${problem.line} * var(--code-line))` }}/>}<code>{colored}{"\n"}</code></pre>
+			<pre aria-hidden="true">{mark !== undefined && <mark className="is-here" style={{ top: `calc(${mark} * var(--code-line))` }}/>}{problem?.line !== undefined && <mark style={{ top: `calc(${problem.line} * var(--code-line))` }}/>}<code ref={colors}>{colored}{"\n"}</code></pre>
 			<textarea ref={field} defaultValue={value} aria-label={`${label}. Press Escape and then Tab to leave it.`} readOnly={readOnly} wrap="off" spellCheck="false" autoCapitalize="off" autoComplete="off" autoCorrect="off"
-				onInput={event => onChange(event.currentTarget.value)} onKeyDown={press} onFocus={onEnter} onBlur={() => { is_leaving.current = false; onLeave?.(); }}/>
+				aria-autocomplete={readOnly ? undefined : "list"} aria-controls={offer && id} aria-activedescendant={offer && `${id}-${offer.chosen}`}
+				onInput={event => { takeInput(event.nativeEvent ?? event); onChange(event.currentTarget.value); }} onKeyDown={press} onFocus={onEnter} onBlur={() => { is_leaving.current = false; close(); onLeave?.(); }}/>
 		</div>
-	</div>;
+	</div>
+	{offer && <Menu {...menuOf(offer)} id={id} at={offer.at} label="What can come next"/>}</>;
 }

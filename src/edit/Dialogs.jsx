@@ -7,6 +7,7 @@ import { Editor } from "./Editor.js";
 import { Tool } from "./icons.jsx";
 import { html } from "./page.js";
 import { Panel } from "./Panel.jsx";
+import { Start } from "./Start.jsx";
 import { openFolder, STATES } from "./Tools.jsx";
 
 const { useEffect, useRef, useState, useSyncExternalStore } = Lilact;
@@ -20,6 +21,7 @@ export function Dialogs({ app }) {
 	const { has_panel } = app, { has_code } = app.project;
 	const View = { new: NewPage, page: PageFacts, remove: RemovePage, discard: Discard, conflict: Conflict, state: State, token: Token, app: NoApp }[dialog];
 	return <>
+		{app.is_new && <Start app={app}/>}
 		{has_panel && <Panel app={app}/>}
 		{has_code && <CodePanel app={app}/>}
 		{View && <dialog ref={ref} className="edit-dialog" data-keep-open onClose={close} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>

@@ -1,6 +1,6 @@
 {
   "name": "lilact-doc",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Documentation sites from your code and Markdown files, without any configuration. With an editor in the finished page, an assistant with the model of your choice, templates in JSX, live examples, formulas, and a search that works on phones.",
   "type": "module",
   "license": "BSD-2-Clause",
@@ -33,7 +33,7 @@
     "./theme/*": "./theme/*",
     "./package.json": "./package.json"
   },
-  "files": ["bin", "dist", "src", "theme", "types", "CHANGES.md", "LICENSE.txt"],
+  "files": ["bin", "dist", "src", "templates", "theme", "types", "CHANGES.md", "LICENSE.txt"],
   "engines": {
     "node": ">=22"
   },
@@ -46,6 +46,7 @@
     "docs": "node bin/lilact-doc.js"
   },
   "dependencies": {
+    "create-lilact": "^1.0.1",
     "lilact": "^1.4.10"
   },
   "devDependencies": {

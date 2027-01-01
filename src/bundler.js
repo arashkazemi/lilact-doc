@@ -12,6 +12,22 @@ const COLORS = /\x1b\[[0-9;?]*[A-Za-z]/g, MOST = 12000;
 // "0 errors" is good news, and "error.js" is a file
 const isWrong = text => /(?<![\w/.-])(?:errors?|fail(?:ed|ure)?)(?![\w/-]|\.\w)|✘/i.test(text.replace(/\b(?:0|no)\s+(?:type\s+)?errors?\b|\berrors?:\s*0\b/gi, ""));
 
+/** Runs a command until its end, and tells how it goes. */
+export function runCommand(command, root, onState) {
+	let output = "", is_wrong = false;
+	const tell = state => onState({ command, state, output: output.slice(-MOST).trim() });
+	const child = spawn(command, { cwd: root, shell: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" } });
+	for (const x of [child.stdout, child.stderr]) x.on("data", data => { output = (output + String(data).replace(COLORS, "").replace(/\r(?!\n)/g, "\n")).slice(-2 * MOST); tell("running"); });
+	child.on("error", error => { output += error.message; is_wrong = true; });
+	child.on("close", code => tell(code || is_wrong ? "wrong" : "done"));
+	tell("running");
+	return { stop: () => end(child) };
+}
+function end(child) {
+	if (child.exitCode !== null || child.signalCode) return;
+	try { if (process.platform === "win32") spawn("taskkill", ["/pid", child.pid, "/t", "/f"]); else process.kill(-child.pid, "SIGTERM"); } catch { /* it has just ended */ }
+}
+
 /** The command for a project: the given one, or a script of its package.json that watches. */
 export function findBundler(root, wanted) {
 	if (wanted === false || typeof wanted === "string") return wanted || undefined;
@@ -61,8 +77,7 @@ export function startBundler(command, root, onState) {
 	function stop() {
 		is_stopped = true;
 		clearTimeout(timeout);
-		if (!child) return;
-		try { if (process.platform === "win32") spawn("taskkill", ["/pid", child.pid, "/t", "/f"]); else process.kill(-child.pid, "SIGTERM"); } catch { /* it has just ended */ }
+		if (child) end(child);
 	}
 	start();
 	return { stop, again() { if (child) is_wanted = true; else if (!is_stopped) start(); } };

@@ -38,6 +38,18 @@ export class Project {
 		html.classList.toggle("has-app", is_shown);
 		this.set({ is_app: is_shown });
 	}
+	/** Opens or closes the inspector of Lilact in the app. The page of it is another site, so it is asked by a message. See follow.js. */
+	async inspect() {
+		const frame = $(".app-view"), { origin } = new URL(frame.src);
+		const answer = await new Promise(resolve => {
+			const take = event => { if (event.source === frame.contentWindow && event.origin === origin && typeof event.data?.lilact_doc_inspector === "string") end(event.data.lilact_doc_inspector); };
+			const end = x => { removeEventListener("message", take); clearTimeout(timeout); resolve(x); };
+			const timeout = setTimeout(end, 4000, "The page of the app doesn't answer. If it uses Lilact, press Ctrl+Shift+L in it.");
+			addEventListener("message", take);
+			frame.contentWindow.postMessage("lilact-doc-inspector", origin);
+		});
+		this.app.set({ problem: answer || undefined });
+	}
 	async openApp() {
 		const tab = open("", "_blank"); // it is only allowed at once
 		try { const address = await this.appAddress(); tab.opener = null; tab.location.replace(address); }
@@ -58,19 +70,46 @@ export class Project {
 		this.last_code = code.path;
 		if (!code.is_saved) { this.unsaved.set(code.path, code); code.save().then(() => { if (code.is_saved) { this.unsaved.delete(code.path); this.app.tell(); } }); }
 	}
+	/** Gets the names, files and packages of the project, for what the code editor offers. Without the server there are only the names. */
+	async learn() {
+		const { place } = this.app.files, get = action => Promise.resolve().then(action).catch(() => undefined);
+		const [doc, list, packages] = await Promise.all([get(() => this.app.host.readDoc()), this.has_files && get(() => place.list()), this.has_files && get(() => place.packages())]);
+		const propsOf = ({ kind, signatures = [] }) => kind === "component" ? signatures.flatMap(x => x.params[0]?.members ?? []).filter(x => /^[\w$-]+$/.test(x.name) && x.name !== "children" && !x.deprecated).map(({ name, type }) => ({ name, type })) : undefined;
+		this.known = {
+			names: (doc?.modules ?? []).flatMap(x => x.entries.filter(x => !/type|interface/.test(x.kind) && /^[\w$]+$/.test(x.name)).map(y => ({ name: y.name, kind: y.kind, path: y.source?.path ?? x.path, is_default: y.is_default, props: propsOf(y) }))),
+			files: list?.files, packages: packages?.list?.map(x => x.name),
+		};
+		this.app.tell();
+	}
 	async listFiles() {
 		const list = await this.app.files.place.list();
 		this.templates = list.templates;
 		return list;
 	}
-	/** Opens a file at the side, or the list of them. */
-	async openCode(path, line) {
+	/** Shows the source of something beside its page. It can be changed while the page is edited, also without `--files`. */
+	async openSource(place) {
+		const [, path, line] = place.match(/^(.*):(\d+)$/), { app } = this;
+		if (app.is_editing && app.kind === "server" && !app.files.place.key && !app.was_asked) { // before something is written
+			app.was_asked = true;
+			return app.set({ dialog: "token", afterDialog: () => this.openSource(place) });
+		}
+		await this.openCode(path, line - 1, true);
+	}
+	/** Opens the packages of npm at the side. */
+	openPackages() {
 		if (!this.has_code) this.setCode(true);
-		if (this.code?.path === path && path) { this.code_line = line; return this.app.tell(); }
+		this.#leaveCode();
+		this.set({ is_packages: true });
+	}
+	/** Opens a file at the side, or the list of them. */
+	async openCode(path, line, is_source = false) {
+		this.is_packages = false;
+		if (!this.has_code) this.setCode(true);
+		if (this.code?.path === path && path) { this.code_line = line; this.code.mark = is_source ? line : undefined; this.code.tell(); return this.app.tell(); }
 		this.#leaveCode();
 		if (!path) { this.code_version++; return this.app.tell(); }
 		try {
-			if (!this.templates) await this.listFiles();
+			if (!this.templates && !is_source) await this.listFiles();
 			let file = this.unsaved.get(path);
 			this.unsaved.delete(path);
 			if (!file) {
@@ -79,6 +118,7 @@ export class Project {
 				if (saved === undefined && !template) throw new Error(`${path} isn't there.`);
 				file = new CodeFile(this.app, path, saved, { template, original: template && (files[name] ?? (name === "style.css" ? "" : undefined)) });
 			}
+			Object.assign(file, { is_source, mark: is_source ? line : undefined });
 			this.code = file;
 			this.code_line = line;
 			this.app.tell();

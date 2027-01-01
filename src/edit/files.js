@@ -68,6 +68,15 @@ export class ServerFiles {
 	list() { return this.#ask("list", {}); }
 	/** Where the page of the project itself is: `{ address }`, or `{ port, start }`. */
 	app() { return this.#ask("app", {}); }
+	/** What a template has, before it is written. */
+	look(source) { return this.#ask("look", { source }); }
+	begin(id, name) { return this.#ask("begin", { id, name }); }
+	install() { return this.#ask("install", {}); }
+	/** The packages of the project. */
+	packages() { return this.#ask("packages", {}); }
+	newerPackages() { return this.#ask("newerPackages", {}); }
+	searchPackages(text) { return this.#ask("searchPackages", { text }); }
+	changePackages(change) { return this.#ask("changePackages", change); }
 	async check(path, text) { return (await this.#ask("check", { path, text })).problems; }
 	rename(path, to, base) { return this.#ask("rename", { path, to, version: versionOf(base) }); }
 	async add(path, blob) { return (await this.#ask("add", { path, content: await toBase64(blob) })).path; }

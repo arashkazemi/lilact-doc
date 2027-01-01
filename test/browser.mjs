@@ -124,6 +124,46 @@ const TESTS = {
 		}
 		finally { await page.goto("about:blank"); served.close(); }
 	},
+	async "the source beside the page"(page) {
+		const code = fs.readFileSync(path.join(root, "src/Button.tsx"), "utf8"), panel = page.locator(".code-panel"), source = page.locator("#Button > header .source");
+		const line = code.split("\n").findIndex(x => x.includes("export function Button("));
+		let asked = 0;
+		await page.route("https://raw.githubusercontent.com/**", x => { asked++; return /^\/example\/petal-ui\/HEAD\/(?:test\/project\/)?src\/Button\.tsx$/.test(new URL(x.request().url()).pathname) && asked === 1 ? x.fulfill({ body: code, headers: { "Access-Control-Allow-Origin": "*" } }) : x.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }); });
+		await page.route("https://github.com/**", x => x.fulfill({ body: "The repository" }));
+		const check = async () => {
+			await panel.getByRole("heading", { name: "Button.tsx" }).waitFor();
+			assert.deepEqual(await panel.evaluate(x => { const { top } = x.querySelector("mark.is-here").getBoundingClientRect(), box = x.querySelector(".code-editor").getBoundingClientRect(); return [x.querySelector("code").textContent, [...x.querySelectorAll(".lines span")].findIndex(y => Math.abs(y.getBoundingClientRect().top - top) < 2), top > box.top && top < box.bottom, x.querySelectorAll("code .keyword").length > 5]; }), [code, line, true, true]);
+		};
+
+		// from the repository. Without it, the link leads there.
+		await page.goto(`${address}api/Button.html`);
+		await source.click();
+		await check();
+		assert.equal(await panel.getByRole("link", { name: "Open it in the repository" }).getAttribute("href"), await source.getAttribute("href"));
+		await page.keyboard.press("Escape");
+		assert.equal(await panel.count(), 0);
+		assert.ok(await source.evaluate(x => x === document.activeElement));
+		await source.click();
+		await page.waitForURL(x => x.href.startsWith("https://github.com/example/petal-ui/blob/HEAD/") && x.href.endsWith(`src/Button.tsx#L${line + 1}`));
+
+		// with --watch, the files of this computer, also if there is no repository
+		const own = makeSite(findProject(root, { repository: false }), { is_watching: true }).files, served = await serve(() => own, 4790);
+		try {
+			await page.goto(`${served.address}api/Button.html`);
+			await source.click();
+			await check();
+			assert.equal(await panel.getByRole("link").count(), 0);
+			assert.equal(asked, 2);
+			await panel.getByRole("button", { name: "Close" }).click();
+		}
+		finally { await page.goto("about:blank"); served.close(); }
+
+		// and with the editor in the site, before it is used
+		const edited = makeSite(findProject(root, { editor: true })).files, other = await serve(() => edited, 4790);
+		try { await page.goto(`${other.address}api/Button.html`); await source.click(); await check(); assert.equal(asked, 2); }
+		finally { await page.goto("about:blank"); other.close(); }
+		assert.ok(![...files.keys()].some(x => x.startsWith("assets/code/")) && !makeSite(findProject(root, { disableSources: true })).files.has("assets/source.js"));
+	},
 	async "without a connection"(page, name) {
 		if (name !== "chromium") return "only in Chromium";
 		await page.goto(address);

@@ -72,6 +72,16 @@
 		setTimeout(() => { button.classList.remove("done"); button.setAttribute("aria-label", "Copy the code"); }, 1400);
 	});
 
+	// The source of something, beside its page. If it can't be loaded, the link goes to the repository.
+	addEventListener("click", async event => {
+		const link = event.target.closest?.("[data-source]");
+		if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || location.protocol === "file:") return;
+		event.preventDefault();
+		let is_shown = false;
+		try { is_shown = await (await import("./source.js")).showSource(link.dataset.source, link); } catch (error) { console.error(error); }
+		if (!is_shown && link.href) location.assign(link.href);
+	});
+
 	// The buttons of the index
 	for (const button of $$(".filters [data-kind]")) button.addEventListener("click", () => {
 		const is_on = button.getAttribute("aria-pressed") !== "true";

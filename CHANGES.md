@@ -1,5 +1,15 @@
 # Changes
 
+## 0.4.2
+
+- **[Beginning a project](README.md#beginning-a-project):** in an empty folder, `--edit` asks what the project begins with: a small app, only documentation, or a template. That can be a public repository of GitHub, GitLab or Codeberg, or a folder in it, a package of npm, or a folder of your computer. You see what is in it before something is written, and nothing of it runs before you install its packages. With `--files`, that is a button. `--template owner/repo` chooses it in the command line.
+- **[*Source*](README.md#the-source) shows the code beside the page**, at the right line. With `--edit`, it can be changed there, also without `--files`. In a published site, it is loaded from the public repository on GitHub, and otherwise the button is a link as before.
+- **[The code editor](README.md#all-the-files-of-the-project) offers what can come next** while you write, or by <kbd>Ctrl</kbd> <kbd>Space</kbd>: names, components and their props, imports, tags, attributes and styles. What isn't imported yet is imported with it.
+- **[The packages of npm](README.md#the-packages)** can be added, updated and removed beside the page, with `--files`. It uses the package manager of the project.
+- *Docs* and *App* are beside each other now, and the one that is shown is marked. It was one button, and its name could be taken for either.
+- While your app is shown, a button opens the [inspector](https://arashkazemi.github.io/lilact/#the-inspector) of Lilact in it.
+- The state of saving and *Edit* / *Done* are at the right end of the bar.
+
 ## 0.4.1
 
 - **Live examples with a click:** in `--edit`, an open code in JSX or TypeScript has the button *Live*, that lets it run in the page, or makes it a usual code again. *Live example* is also right after *Code* in the menu of `/`, and in *Turn into*, where it was missing. A new one takes the language of the other examples in the text.

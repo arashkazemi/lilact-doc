@@ -4,7 +4,7 @@ import { Icon } from "./icons.jsx";
 const { useLayoutEffect, useRef, useState } = Lilact;
 
 /** A list to choose from. The keys come from the text, or from the list itself if it has the focus. */
-export function Menu({ items, chosen, onChoose, onPick, at, label, onClose, is_focused = false }) {
+export function Menu({ items, chosen, onChoose, onPick, at, label, onClose, id, is_focused = false }) {
 	const ref = useRef(null);
 	const [place, setPlace] = useState(), [is_above, setAbove] = useState(false);
 
@@ -26,8 +26,8 @@ export function Menu({ items, chosen, onChoose, onPick, at, label, onClose, is_f
 		return () => removeEventListener("pointerdown", close, true);
 	}, []);
 
-	return <div ref={ref} className={`menu${is_above ? " is-above" : ""}`} role="listbox" aria-label={label} tabIndex="-1" style={place ?? { visibility: "hidden" }} onKeyDown={is_focused ? event => pressInMenu(event, { items, chosen, onChoose, onPick, onClose }) : undefined}>
-		{items.map((x, i) => <button key={x.id} type="button" role="option" aria-selected={i === chosen} tabIndex="-1" className={x.is_first && i ? "is-first" : undefined}
+	return <div ref={ref} id={id} className={`menu${is_above ? " is-above" : ""}`} role="listbox" aria-label={label} tabIndex="-1" style={place ?? { visibility: "hidden" }} onKeyDown={is_focused ? event => pressInMenu(event, { items, chosen, onChoose, onPick, onClose }) : undefined}>
+		{items.map((x, i) => <button key={x.id} id={id && `${id}-${i}`} type="button" role="option" aria-selected={i === chosen} tabIndex="-1" className={x.is_first && i ? "is-first" : undefined}
 			onPointerMove={() => i !== chosen && onChoose(i)} onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()} onClick={() => onPick(x)}>
 			{x.html ? <span className="shape" dangerouslySetInnerHTML={{ __html: x.html }}/> : x.icon && <Icon name={x.icon}/>}<span>{x.title}</span>{x.hint && <kbd>{x.hint}</kbd>}
 		</button>)}

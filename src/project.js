@@ -29,14 +29,17 @@ const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, sear
 const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search llms url pwa live libraries bundler app $schema".split(" ");
 const CONFIGS = ["lilact-doc.json", "typedoc.json", "typedoc.jsonc", ".config/typedoc.json"];
 
-/** The options of a folder: the ones that are given, then the ones of its files, then what is found. */
-export function findProject(folder, given = {}) {
+/**
+ * The options of a folder: the ones that are given, then the ones of its files, then what is found. If the files are from somebody else and weren't
+ * accepted yet, `is_trusted` is false. Then its settings and templates aren't used, as they can run code and read other files.
+ */
+export function findProject(folder, given = {}, { is_trusted = true } = {}) {
 	const root = path.resolve(folder);
 	if (!isFolder(root)) throw new Error(`There is no folder at ${root}.`);
 
-	const config_file = given.config ? path.resolve(root, given.config) : CONFIGS.map(x => path.join(root, x)).find(isFile);
-	if (given.config && !isFile(config_file)) throw new Error(`${given.config} is not found.`);
-	const config = config_file ? readJSON(config_file) : readJSON(path.join(root, "tsconfig.json"))?.typedocOptions ?? {};
+	const config_file = !is_trusted ? undefined : given.config ? path.resolve(root, given.config) : CONFIGS.map(x => path.join(root, x)).find(isFile);
+	if (is_trusted && given.config && !isFile(config_file)) throw new Error(`${given.config} is not found.`);
+	const config = config_file ? readJSON(config_file) : is_trusted && readJSON(path.join(root, "tsconfig.json"))?.typedocOptions || {};
 	const pkg = readJSON(path.join(root, "package.json")) ?? {};
 	const strange = config_file && !/typedoc/.test(config_file) ? Object.keys(config).filter(x => !KNOWN.includes(x)) : [];
 	if (strange.length) throw new Error(`${path.basename(config_file)} has ${strange.map(x => `"${x}"`).join(", ")}, that ${strange.length > 1 ? "are" : "is"} not known. These can be used: ${KNOWN.slice(0, -1).join(", ")}.`);
@@ -58,7 +61,7 @@ export function findProject(folder, given = {}) {
 	return {
 		root, out, config_file, options, repository, entries, exported: [...exported], pages, has_given_entries: Boolean(options.entryPoints), sources: listed.filter(x => isSource(x) && !x.endsWith(".d.ts")), readme: readme ?? (entries.length ? undefined : pages[0]),
 		package_name: pkg.name, name: options.name ?? pkg.name ?? path.basename(root), version: options.includeVersion === false ? undefined : pkg.version, description: options.description ?? pkg.description,
-		theme: path.resolve(root, options.theme),
+		theme: is_trusted ? path.resolve(root, options.theme) : path.join(own, "theme/none"),
 	};
 }
 
@@ -166,6 +169,12 @@ function findRepository({ repository: given, gitRevision }, pkg, root) {
 	return /^https?:/.test(address) ? { url: address, folder: directory ?? inner, branch: gitRevision } : undefined;
 }
 
+// Where a browser can read the files of a public repository. In another one, or at another place, the links lead there.
+function rawAddress(repository, { gitRevision, sourceLinkTemplate }) {
+	const [, name] = repository?.url.match(/^https?:\/\/github\.com\/([^/]+\/[^/]+)$/) ?? [];
+	return name && !sourceLinkTemplate ? `https://raw.githubusercontent.com/${name}/${gitRevision ?? repository.branch ?? "HEAD"}/${repository.folder ? `${repository.folder}/` : ""}` : undefined;
+}
+
 /** The folder of the original templates. */
 export const THEME = path.join(own, "theme");
 
@@ -179,6 +188,8 @@ const themeFile = name => { const file = path.join(own, "theme", name); return i
 export function makeSite(project, { warn = () => {}, is_watching = false, is_editing = false } = {}) {
 	const { root } = project;
 	const options = { ...project.options, editor: is_editing || project.options.editor };
+	const source_places = { own: is_watching && !is_editing ? "site" : options.editor ? "editor" : undefined, raw: rawAddress(project.repository, options) };
+	options.has_sources = Boolean(!options.disableSources && (source_places.own || source_places.raw));
 	const sources = new Map; // what the site is made from, for making it again without this computer
 	const resolver = name => {
 		if (!sources.has(name)) { const file = path.resolve(root, name); sources.set(name, isFile(file) ? fs.readFileSync(file, "utf8") : undefined); }
@@ -241,6 +252,12 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 		files.set("assets/live.js", `${colors}\n${themeFile("live.js").replace("/* SETTINGS */", () => JSON.stringify(settings))}`);
 		files.set("assets/live.html", themeFile("live.html"));
 	}
+	if (options.has_sources && doc.modules.some(x => x.entries.length)) {
+		const colors = fs.readFileSync(path.join(own, "src/highlight.js"), "utf8").replace(/^export /gm, "");
+		files.set("assets/source.js", `${colors}\n${themeFile("source.js").replace("/* SETTINGS */", () => JSON.stringify(source_places))}`);
+		files.set("assets/edit.css", styleOfEditor());
+		if (source_places.own === "site") for (const x of new Set(doc.modules.flatMap(x => x.entries.map(y => y.source.path)))) files.set(`assets/code/${x}`, resolver(x));
+	}
 	if (can_edit) addEditor();
 	for (const x of site.assets) {
 		const file = path.resolve(root, x);
@@ -258,6 +275,8 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 	else for (const [name, x] of files) if (name.endsWith(".html")) files.set(name, x.replace(/<link rel="manifest"[^>]*>\n/, ""));
 	return { files, doc, check };
 
+	function styleOfEditor() { return [themeFile("edit.css"), theme("edit.css")].filter(Boolean).join("\n\n"); }
+
 	function check() { return checkDoc(doc, { hasFile: x => fs.existsSync(path.resolve(root, x)) }); }
 
 	function addEditor() {
@@ -268,7 +287,7 @@ export function makeSite(project, { warn = () => {}, is_watching = false, is_edi
 		for (const x of fs.readdirSync(path.join(own, "dist")).filter(x => x.endsWith(".js") && (has_assistant || x !== "assistant.js"))) files.set(`assets/${x}`, local(fs.readFileSync(path.join(own, "dist", x), "utf8")));
 		files.set("assets/editor-worker.js", local(fs.readFileSync(path.join(own, "src/edit/worker.js"), "utf8")));
 		files.set("assets/dom.js", fs.readFileSync(path.join(own, "src/dom.js"), "utf8"));
-		files.set("assets/edit.css", [themeFile("edit.css"), theme("edit.css")].filter(Boolean).join("\n\n"));
+		files.set("assets/edit.css", styleOfEditor());
 		files.set("assets/edit-index.json", JSON.stringify({ ...createIndex(doc), ...check() }));
 
 		const { root: _, out, config_file, theme: folder, sources: __, options: { theme: ___, config, ...rest }, ...facts } = { ...project, options: { ...options, assistant: has_assistant && wanted } };

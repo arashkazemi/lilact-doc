@@ -330,6 +330,34 @@ const TESTS = {
 			await page.locator("#sidebar").getByText("My first page").waitFor();
 		});
 	},
+	async "--edit: the source beside the page"(page) {
+		await withProject(async ({ url, begin, token, read }) => {
+			const panel = page.locator(".code-panel"), area = panel.locator("textarea"), source = page.locator("#Button > header .source");
+			await page.goto(`${url}api/Button.html`); // without the token
+			await page.locator(".edit-toggle", { hasText: "Done" }).click();
+			await source.click();
+			await panel.getByRole("heading", { name: "Button.tsx" }).waitFor();
+			assert.ok(page.url().endsWith("/api/Button.html"));
+			assert.equal(await area.inputValue(), read("src/Button.tsx"));
+			const line = read("src/Button.tsx").split("\n").findIndex(x => x.includes("export function Button("));
+			assert.deepEqual(await panel.evaluate(x => { const field = x.querySelector("textarea"), mark = x.querySelector("mark.is-here").getBoundingClientRect(), number = x.querySelectorAll(".lines span"); return [field.readOnly, [...number].findIndex(y => Math.abs(y.getBoundingClientRect().top - mark.top) < 2), field.value.slice(0, field.selectionStart).split("\n").length - 1]; }), [true, line, line]);
+			assert.equal(await panel.getByRole("button", { name: /All files|Rename|Remove/ }).count(), 0);
+
+			// it can be changed while the page is edited, and the page follows
+			await panel.getByRole("button", { name: "Edit" }).click();
+			await page.getByLabel("Token").fill(token());
+			await page.keyboard.press("Enter");
+			await until(() => area.evaluate(x => !x.readOnly && x === document.activeElement), "it can be written"); // the caret is at the line then
+			await area.evaluate(x => { const at = x.value.indexOf("easy to press") + 13; x.focus(); x.setSelectionRange(at, at); });
+			await page.keyboard.type(" and nice");
+			await until(() => read("src/Button.tsx").includes("easy to press and nice"), "it is in the file");
+			await page.locator("#Button").getByText("easy to press and nice").waitFor();
+			await page.locator(".edit-toggle", { hasText: "Done" }).click();
+			await until(() => area.evaluate(x => x.readOnly), "it is only for reading again");
+			await panel.getByRole("button", { name: "Close" }).click();
+			await panel.waitFor({ state: "detached" });
+		});
+	},
 	async "--edit: the links"(page) {
 		await withProject(async ({ begin, url, read, write }) => {
 			await page.context().route("https://example.com/**", x => x.fulfill({ body: "Outside" }));
@@ -709,6 +737,119 @@ const TESTS = {
 			assert.ok(await page.evaluate(() => window.is_same), "the page was never loaded again");
 		}, undefined, { more: ["--files"], prepare });
 	},
+	async "--files: the packages"(page) {
+		// A stand-in for npm, that only changes the files
+		const tools = fs.mkdtempSync(path.join(os.tmpdir(), "npm-")), { PATH } = process.env;
+		fs.writeFileSync(path.join(tools, "npm"), `#!/usr/bin/env node
+			const fs = require("fs"), [way, ...rest] = process.argv.slice(2), name = rest.find(x => !x.startsWith("-")), pkg = JSON.parse(fs.readFileSync("package.json"));
+			if (way === "outdated") { console.log(JSON.stringify({ react: { current: "19.0.0", latest: "20.1.0" } })); process.exit(1); }
+			const put = (x, version) => { fs.mkdirSync("node_modules/" + x, { recursive: true }); fs.writeFileSync("node_modules/" + x + "/package.json", JSON.stringify({ version })); };
+			console.log("working on " + (name ?? "all"));
+			if (name === "wrong") { console.error("npm error 404 Not Found"); process.exit(1); }
+			if (way === "install" && !name) for (const x of Object.keys(pkg.dependencies)) put(x, "19.0.0");
+			else { const [, own, version = "1.0.0"] = name.match(/^(.+?)(?:@(.+))?$/), list = pkg[rest.includes("--save-dev") ? "devDependencies" : "dependencies"] ??= {};
+				if (way === "uninstall") { delete pkg.dependencies[own]; fs.rmSync("node_modules/" + own, { recursive: true }); } else { list[own] = "^" + version; put(own, version); }
+				fs.writeFileSync("package.json", JSON.stringify(pkg)); }`, { mode: 0o755 });
+		process.env.PATH = `${tools}${path.delimiter}${PATH}`;
+		try {
+			await withProject(async ({ begin, url, read, folder }) => {
+				const panel = page.locator(".packages"), row = x => panel.locator("li", { hasText: x }), field = panel.getByLabel("The name of a package");
+				await page.goto(begin);
+				await page.getByRole("button", { name: "Files", exact: true }).click();
+				await page.getByRole("button", { name: "Packages" }).click();
+				await row("react").getByText("not installed").waitFor();
+				await panel.getByRole("button", { name: "Install all" }).click();
+				await row("react").getByText("19.0.0").waitFor();
+				await field.fill("small-thing@2.0.0");
+				await panel.getByLabel("Only for development").click();
+				await panel.getByRole("button", { name: "Install", exact: true }).click();
+				await row("small-thing").getByText("2.0.0").waitFor();
+				assert.deepEqual(JSON.parse(read("package.json")).devDependencies, { "small-thing": "^2.0.0" });
+				assert.equal(await field.inputValue(), "");
+
+				await panel.getByRole("button", { name: "Look for newer versions" }).click();
+				await panel.getByRole("button", { name: "Update react to 20.1.0" }).click();
+				await row("react").getByText("20.1.0").waitFor();
+				await panel.getByRole("button", { name: "Remove react" }).click();
+				await row("react").waitFor({ state: "detached" });
+
+				await field.fill("wrong; echo");
+				await page.keyboard.press("Enter");
+				await panel.getByText("isn't the name of a package").waitFor();
+				await field.fill("wrong");
+				await page.keyboard.press("Enter");
+				await panel.getByText("npm error 404 Not Found").waitFor();
+				await page.getByRole("button", { name: "All files" }).click();
+				await page.locator(".to-packages").getByText("a problem").waitFor();
+				const answer = await page.evaluate(async () => (await fetch("/lilact-doc-api", { method: "POST", headers: { "x-lilact-doc": document.documentElement.dataset.token }, body: `{"action":"changePackages","way":"add","name":"a"}` })).status);
+				assert.equal(answer, 401); // not without the token
+			}, undefined, { more: ["--files", "--no-bundler"] });
+		}
+		finally { process.env.PATH = PATH; fs.rmSync(tools, { recursive: true }); }
+	},
+	async "--files: what the code editor offers"(page) {
+		await withProject(async ({ begin, read, folder }) => {
+			const area = page.locator(".code-editor textarea"), menu = page.locator(".code-panel .menu"), options = menu.locator("button"), first = options.first(), { keyboard } = page;
+			const has = async (...lines) => { let is = ""; await until(async () => (is = await area.inputValue()) === lines.join("\n"), "the text").catch(() => assert.equal(is, lines.join("\n"))); };
+			fs.writeFileSync(path.join(folder, "src/page.tsx"), "/* Ours */\n");
+			await page.goto(begin);
+			await page.getByRole("button", { name: "Files", exact: true }).click();
+			await page.getByLabel("Find a file").fill("page.tsx");
+			await page.getByRole("button", { name: "page.tsx" }).click();
+			await area.click();
+			await keyboard.press("ControlOrMeta+End");
+			await keyboard.type("const a = <But");
+			await first.getByText("Button", { exact: true }).waitFor();
+			await first.getByText("./Button", { exact: true }).waitFor(); // it isn't imported yet
+			const [name, list] = [await area.boundingBox(), await menu.boundingBox()];
+			assert.ok(list.y > name.y + 30 && list.x > name.x + 60 && list.x < name.x + 130, JSON.stringify([name, list])); // under the name
+			await keyboard.press("Enter");
+			await has("/* Ours */", "import { Button } from \"./Button\";", "", "const a = <Button");
+			await menu.waitFor({ state: "detached" });
+
+			await keyboard.type(" to");
+			await first.getByText("tone", { exact: true }).waitFor();
+			await keyboard.press("Tab");
+			await first.getByText("plain", { exact: true }).waitFor(); // what it can be
+			await keyboard.press("ArrowDown");
+			await keyboard.press("Enter");
+			await keyboard.press("ArrowRight");
+			await keyboard.type(">a</");
+			await first.getByText("Button", { exact: true }).waitFor();
+			await keyboard.press("Enter");
+			const line = "const a = <Button tone=\"lilac\">a</Button>";
+			await has("/* Ours */", "import { Button } from \"./Button\";", "", line);
+
+			// Enter and the arrows are as always, if nothing of the list is meant
+			await keyboard.type(";\nconst petals = a;\npetals");
+			await keyboard.press("Enter");
+			await keyboard.type("new pet");
+			await first.getByText("petals", { exact: true }).waitFor();
+			await keyboard.press("Escape");
+			await menu.waitFor({ state: "detached" });
+			await keyboard.press("Enter");
+			await keyboard.type("// pet");
+			assert.equal(await menu.count(), 0);
+			await keyboard.press("Enter");
+			await has("/* Ours */", "import { Button } from \"./Button\";", "", `${line};`, "const petals = a;", "petals", "new pet", "// pet", "");
+
+			await keyboard.press("Control+Space");
+			await options.nth(20).waitFor();
+			await keyboard.press("ArrowDown");
+			assert.equal(await area.getAttribute("aria-activedescendant"), await options.nth(1).getAttribute("id"));
+			await keyboard.type("Math.fl");
+			await first.getByText("floor", { exact: true }).click();
+			await keyboard.type("(1);");
+			await menu.waitFor({ state: "detached" });
+			assert.ok((await area.inputValue()).endsWith("\nMath.floor(1);"));
+			await keyboard.press("ControlOrMeta+z"); // as one text with the others
+			await keyboard.press("ControlOrMeta+a");
+			await keyboard.type("import { Card } from \"./Ca");
+			await first.getByText("./Card", { exact: true }).waitFor();
+			await page.locator(".code-panel h2").click();
+			await menu.waitFor({ state: "detached" });
+		}, undefined, { more: ["--files", "--no-bundler"] });
+	},
 	async "--files: the page of the project itself"(page) {
 		const prepare = folder => {
 			fs.mkdirSync(path.join(folder, "public"));
@@ -781,7 +922,7 @@ const TESTS = {
 	async "--files: the app takes what is new"(page) {
 		const prepare = folder => {
 			fs.mkdirSync(path.join(folder, "public"));
-			for (const x of ["lilact.js"]) fs.copyFileSync(path.join(root, "node_modules/lilact/dist/lilact.min.js"), path.join(folder, "public", x));
+			for (const [x, y] of Object.entries({ "lilact.js": "lilact.min.js", "lilact.inspector.min.js": "lilact.inspector.min.js" })) fs.copyFileSync(path.join(root, "node_modules/lilact/dist", y), path.join(folder, "public", x));
 			fs.writeFileSync(path.join(folder, "public/index.html"), "<!doctype html><link rel=\"stylesheet\" href=\"a.css\"><body><div id=\"app\"></div><script type=\"module\" src=\"lilact.js\"></script><script type=\"text/jsx\" src=\"main.jsx\"></script>");
 			fs.writeFileSync(path.join(folder, "public/a.css"), "button { color: rgb(1, 2, 3) }");
 			fs.writeFileSync(path.join(folder, "public/main.jsx"), "import { Count } from './Count.jsx'; Lilact.createRoot(document.getElementById('app')).render(<Count/>);");
@@ -800,6 +941,19 @@ const TESTS = {
 			assert.equal(await button.innerText(), "b1");
 			change("public/main.jsx", "<Count/>", "<i><Count/></i>"); // the first file begins again
 			await app.locator("i").getByText("b0").waitFor();
+
+			// the inspector is in the page of the app, and the button for it beside
+			const inspector = page.getByRole("button", { name: "Inspector" });
+			await inspector.click();
+			await app.locator("lilact-inspector .row", { hasText: "Count" }).waitFor();
+			await inspector.click();
+			await app.locator("lilact-inspector").waitFor({ state: "detached" });
+			write("public/index.html", "<!doctype html><p>Something else</p>");
+			await app.getByText("Something else").waitFor();
+			await inspector.click();
+			await page.getByRole("alert").getByText("this page doesn't").waitFor();
+			await page.getByRole("button", { name: "Docs", exact: true }).click();
+			await inspector.waitFor({ state: "detached" });
 		}, undefined, { more: ["--files", "--no-bundler"], prepare });
 	},
 	async "--files: the templates"(page) {
@@ -858,11 +1012,67 @@ const TESTS = {
 			assert.match(await area.inputValue(), /doc\.name/);
 		}, undefined, { more: ["--files", "--no-bundler"] });
 	},
+	async "--edit: a new project from a template"(page) {
+		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "petal-")), source = fs.mkdtempSync(path.join(os.tmpdir(), "template-")), has = x => fs.existsSync(path.join(folder, x));
+		const files = {
+			"package.json": JSON.stringify({ name: "theirs", description: "Sells flowers", scripts: { postinstall: "node run.cjs installed", watch: "node run.cjs watched" } }),
+			"run.cjs": `const fs = require("fs"), name = process.argv[2]; fs.writeFileSync(name + ".txt", ""); if (name === "watched") { fs.mkdirSync("public", { recursive: true }); fs.writeFileSync("public/index.html", "<h1>The shop</h1>"); setInterval(() => {}, 1000); }`,
+			"README.md": "# The shop\n\nIts text.\n", "docs/more.md": "# More\n", ".env": "KEY=1", "lilact-doc.json": `{ "name": "From the settings" }`, "doc-theme/Header.jsx": `export default () => <header className="top"><b>Own header</b><div className="tools"/></header>;`,
+		};
+		for (const [x, y] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(source, x)), { recursive: true }); fs.writeFileSync(path.join(source, x), y); }
+		fs.writeFileSync(path.join(folder, "README.md"), "# petal\n");
+		let started = await startServer(folder, 0, "--files");
+		try {
+			// without the token, nothing is shown or written
+			await page.goto(started.url);
+			const start = page.locator(".start");
+			await start.getByLabel("From a template").fill("https://example.com/a/b");
+			await page.keyboard.press("Enter");
+			await page.getByLabel("Token").fill(started.token());
+			await page.keyboard.press("Enter");
+			await start.getByText("Templates can't be taken from example.com").waitFor();
+
+			await start.getByLabel("From a template").fill(source);
+			await start.getByRole("button", { name: "Look at it" }).click();
+			await start.getByText("Sells flowers").waitFor();
+			assert.match((await start.innerText()).replace(/\s+/g, " "), /theirs .*README\.md stays as it is in your folder.*Left out \.env, can have secrets.*postinstall node run\.cjs installed/);
+			assert.deepEqual(fs.readdirSync(folder), ["README.md"]);
+			await start.getByLabel("Name of the project").fill("My Petals");
+			await start.getByRole("button", { name: "Make the project" }).click();
+			await start.getByText("The files are there").waitFor();
+			assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8")).name, "my-petals");
+			assert.equal(fs.readFileSync(path.join(folder, "README.md"), "utf8"), "# petal\n");
+
+			// nothing of it runs until it is accepted
+			const other = await page.evaluate(async () => (await fetch("/")).text());
+			assert.ok(other.includes("my-petals") && !/Own header|From the settings/.test(other) && !has("installed.txt") && !has("watched.txt") && !has(".env"));
+			await start.getByRole("button", { name: "Install the packages" }).click();
+			await page.frameLocator(".app-view").getByText("The shop").waitFor({ timeout: 60000 });
+			assert.ok(has("installed.txt") && has("watched.txt"));
+			await page.locator(".top", { hasText: "Own header" }).waitFor();
+			assert.equal(await start.count(), 0);
+
+			// with --template, and without --files
+			await started.stop();
+			fs.rmSync(folder, { recursive: true });
+			fs.mkdirSync(folder);
+			started = await startServer(folder, 0, "--template", source);
+			await page.goto(started.begin);
+			await start.getByRole("button", { name: "Make the project" }).click();
+			await start.getByText("Go on in the command line").waitFor();
+			assert.equal(await start.getByRole("button", { name: "Install the packages" }).count(), 0);
+			await start.getByRole("button", { name: "Go to the pages" }).click();
+			await page.locator(".edit-box").getByText("Its text.").waitFor();
+			assert.ok(!has("installed.txt"));
+		}
+		finally { await started.stop(); for (const x of [folder, source]) fs.rmSync(x, { recursive: true, force: true }); }
+	},
 	async "--edit: an empty folder, and a server that goes away"(page, name) {
 		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-")), read = x => fs.existsSync(path.join(folder, x)) ? fs.readFileSync(path.join(folder, x), "utf8") : undefined;
 		let started = await startServer(folder);
 		try {
 			await page.goto(started.begin);
+			await page.getByRole("button", { name: "Begin with an empty page" }).click();
 			await page.locator(".after").click();
 			await page.keyboard.type("Hello");
 			await until(() => read("README.md") === "Hello\n" || read("README.md") === "Hello", "the first page is written");
