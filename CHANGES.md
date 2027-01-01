@@ -1,5 +1,10 @@
 # Changes
 
+## 0.3.10
+
+- **`npx lilact-doc --github`** writes a workflow that puts the site on GitHub Pages after every push. See [Publishing it](README.md#publishing-it).
+- The sample project has no page about themes anymore.
+
 ## 0.3.9
 
 - On a phone, the list of the pages could slide away for a moment while a page was opened.

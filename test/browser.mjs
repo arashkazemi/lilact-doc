@@ -60,7 +60,7 @@ const TESTS = {
 		assert.match(page.url(), /library\.html$/);
 	},
 	async "the search by the keyboard"(page) {
-		await page.goto(`${address}guide/themes.html`);
+		await page.goto(`${address}guide/index.html`);
 		await page.keyboard.press("/");
 		await page.keyboard.type("usecuonter");
 		await page.locator(".results a").first().waitFor();

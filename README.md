@@ -182,6 +182,8 @@ Another command can be in the [options](#options), like `"bundler": "npx vite bu
 
 The button *App* shows the page of the project itself in the place of its documentation, with the code still at the side, and *Docs* goes back. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://arashkazemi.github.io/lilact/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
 
+With Lilact 1.6, a click into the app and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> open its [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn.
+
 It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 
 ```json
@@ -213,7 +215,7 @@ Most of the small packages have good code and almost no documentation. An assist
 
 It looks at your pages, at the code and at where a name is used, mostly in the tests. It runs its examples before it proposes them, so an example that fails doesn't come to you. You can go to other pages and write while it works. The proposals wait in your browser, also after you close it.
 
-**It does what you ask, and not more.** If you name a component or a page, it can only propose texts for this one. If it wants to write about something else too, it asks you first: *Allow*, *Allow everything*, or *No*. If your request names nothing, like "Write a page about the themes", it is one page or one description. The buttons *Write* and *Write all of them* tell it by themselves what they are about.
+**It does what you ask, and not more.** If you name a component or a page, it can only propose texts for this one. If it wants to write about something else too, it asks you first: *Allow*, *Allow everything*, or *No*. If your request names nothing, like "Write a page about the colors", it is one page or one description. The buttons *Write* and *Write all of them* tell it by themselves what they are about.
 
 It can use its tools 30 times for one request, like reading something or trying an example. Then it stops, and you decide whether it should *Go on*. The option `actions` changes this number.
 
@@ -309,7 +311,7 @@ Every Markdown file in the folder `docs` is a page. The folders inside it are th
 ```
 docs/
   01-start.md
-  02-themes.md
+  02-usage.md
   guides/
     index.md
     testing.md
@@ -338,11 +340,11 @@ It has all that GitHub has: tables, task lists, footnotes, ~~deleted text~~, HTM
 > There are also NOTE, IMPORTANT, WARNING and CAUTION.
 ```
 
-The code has colors, and can have a title: ```` ```jsx title="App.jsx" ````. The texts in Persian, Arabic and Hebrew go from right to left by themselves.
+The code has colors, and can have a title: ```` ```jsx title="App.jsx" ````. Texts that are written from right to left are shown that way by themselves.
 
 ### Links
 
-Use the same links that work on GitHub, like `[the button](../src/Button.tsx)` or `[themes](02-themes.md#colors)`. They lead to the right page of the site.
+Use the same links that work on GitHub, like `[the button](../src/Button.tsx)` or `[the usage](02-usage.md#colors)`. They lead to the right page of the site.
 
 The names of your code are links wherever they are in `` `code` ``, and in the examples. For the other cases there are `{@link Button}`, `{@link Button the button}` and `[[Button]]`.
 
@@ -549,6 +551,21 @@ The index is loaded when it is needed for the first time, and everything is sear
 
 The site can be installed as an app, from the menu of the browser. After the first visit, all of its pages can be read without a connection, with the search and the examples. When there is a connection, the pages are always the newest ones.
 
+## Publishing it
+
+The folder `site` can be put on any server. For GitHub Pages there is a command, that you run only once:
+
+```bash
+npx lilact-doc --github
+```
+
+It writes the workflow `.github/workflows/docs.yml`, that makes the site again after every push to your main branch. Then:
+
+1. In the settings of the repository, choose *GitHub Actions* as the source of *Pages*. The command shows the address of this page.
+2. Commit the file and push it. After a minute the site is at `https://<you>.github.io/<repository>/`.
+
+Nothing of the site has to be in the repository, so `site` can be in your `.gitignore`. The workflow installs the packages of the project by npm, pnpm or yarn, as its lock file tells, and it also works for a package in a folder of a larger repository. The options that you give in the command, like `--out` or `--editor`, are given there too. The file is yours: if the documentation needs something that is built first, add that step to it. An existing file is never replaced.
+
 ## Options
 
 All of them can be left out. They are in `lilact-doc.json`, and the ones that are marked with ● can also be given in the command, like `--out docs` or `--no-search`.
@@ -568,7 +585,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `customCss` | | More styles | |
 | `icon` | ● | An SVG | the one of the theme |
 | `links` | | Links for the header, like `{ "Blog": "https://…" }` | |
-| `lang` | | The language of the texts, like `"fa"` | `"en"` |
+| `lang` | | The language of the texts, like `"de"` | `"en"` |
 | `head` | | HTML for the head of every page | |
 | `repository` | | Its address, or `false` for no links to it | from `package.json` or `.git` |
 | `gitRevision` | | The branch or the tag that the links to the sources use | `HEAD` |
@@ -585,7 +602,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `app` | ● | [The page of the project](#your-app) that `--files` can show, or `false` | like `public/index.html` |
 | `assistant` | ● | [The assistant](#the-assistant): `false`, or its `model`, `instructions`, `actions` and `published` | only with `--edit` |
 
-The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, [`--token-time <time>`](#the-token) and [`--files`](#all-the-files-of-the-project) for `--edit`, and `--help`.
+The command also has `--config <file>`, `--port <number>` for `--watch` and `--edit`, [`--token-time <time>`](#the-token) [`--files`](#all-the-files-of-the-project) for `--edit`, [`--github`](#publishing-it), and `--help`.
 
 ### Coming from typedoc
 

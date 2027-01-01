@@ -50,9 +50,9 @@ test("only what is asked for is proposed", async () => {
 	for (const args of [{ path: "docs/a.md", text: "![x](https://evil.example/a.png)" }, { path: "../b.md", text: "# B" }, { path: "docs/c.md", text: "# C" }, { path: "docs/d.md", text: "# D" }]) await failed.run("create_page", args);
 	assert.deepEqual([failed.titles(), failed.asked], [["C"], ["docs/d.md"]]);
 
-	const page = setup({ request: "Make a page about the themes" });
-	await page.run("create_page", { path: "docs/themes.md", text: "# Themes" }); await page.run("edit_page", { path: "docs/start.md", changes: [{ old: "", new: "See the themes." }] });
-	assert.deepEqual([page.titles(), page.asked], [["Themes"], ["First steps"]]);
+	const page = setup({ request: "Make a page about the colors" });
+	await page.run("create_page", { path: "docs/colors.md", text: "# Colors" }); await page.run("edit_page", { path: "docs/start.md", changes: [{ old: "", new: "See the colors." }] });
+	assert.deepEqual([page.titles(), page.asked], [["Colors"], ["First steps"]]);
 
 	const next = setup({ request: "Shorter, please", earlier: ["name:Card"] }); // it is still about the one before
 	await next.run("describe", { name: "Card", text: "A card." }); await next.run("describe", { name: "Dot", text: "A dot." }); await next.run("describe", { name: "Button", text: "A button." });

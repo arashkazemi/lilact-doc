@@ -52,6 +52,8 @@ export function makeSite(project: Project, options?: { warn?: (message: string) 
 export function writeSite(project: Project, files: Map<string, SiteFile>): void;
 /** Copies an original template into the folder of your own ones. Returns its path. */
 export function ejectTemplate(project: Project, name: string): string;
+/** Writes the workflow that puts the site on GitHub Pages. The options are the ones that it should give to the command. */
+export function writeWorkflow(project: Project, options?: Record<string, unknown>): { file: string; branch: string; settings?: string; address?: string };
 /** The files of a folder that the editor can read and write. */
 export interface ProjectFiles {
 	read(options: { path: string }): { text: string | null };

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ejectTemplate, findApp, findBundler, findProject, makeSite, openFiles, serve, serveApp, startBundler, THEME, watch, writeSite } from "../src/node.js";
+import { ejectTemplate, findApp, findBundler, findProject, makeSite, openFiles, serve, serveApp, startBundler, THEME, watch, writeSite, writeWorkflow } from "../src/node.js";
 
 const HELP = `
 Makes a documentation site from the code and the Markdown files of a project.
@@ -12,6 +12,7 @@ Makes a documentation site from the code and the Markdown files of a project.
   npx lilact-doc --edit               opens it for writing: the pages, and the comments of the code
   npx lilact-doc --edit --files       all the files of the project can be changed, and its bundler runs
   npx lilact-doc --check              tells what isn't described, and fails if something is wrong
+  npx lilact-doc --github             puts the site on GitHub Pages after every push, by a workflow
   npx lilact-doc --eject <template>   copies a template into "doc-theme", to change it
 
 Nothing has to be configured. These are for what should be different, and can also be in lilact-doc.json:
@@ -43,13 +44,13 @@ try {
 	({ values, positionals } = parseArgs({
 		args: process.argv.slice(2).filter(x => x !== "--no-bundler" && x !== "--no-app"),
 		allowPositionals: true, allowNegative: true,
-		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, "token-time": string, eject: string, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, files: flag, bundler: string, app: string, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, "token-time": string, eject: string, github: flag, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, files: flag, bundler: string, app: string, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
 	}));
 }
 catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }
 
 for (const x of ["bundler", "app"]) if (values[x] === undefined && process.argv.includes(`--no-${x}`)) values[x] = false;
-const { watch: is_only_shown, files: is_whole = false, edit: is_editing = is_whole, check: is_checking = false, help, version, eject, port, "token-time": given_time = "2h", ...given } = values;
+const { watch: is_only_shown, files: is_whole = false, edit: is_editing = is_whole, check: is_checking = false, github, help, version, eject, port, "token-time": given_time = "2h", ...given } = values;
 const is_watching = is_only_shown || is_editing;
 if (help) { console.log(HELP); process.exit(); }
 if (version) { console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); process.exit(); }
@@ -75,6 +76,11 @@ try {
 	if (eject) {
 		const file = ejectTemplate(findProject(folder, given), eject);
 		console.log(`\n  ${path.relative(process.cwd(), file)} is ready to be changed.\n`);
+		process.exit();
+	}
+	if (github) {
+		const { file, branch, settings, address } = writeWorkflow(findProject(folder, given), given);
+		console.log(`\n  ${path.relative(process.cwd(), file)} is written. It makes the site after every push to "${branch}".\n\n  1. In the settings of the repository, choose "GitHub Actions" as the source of "Pages"${settings ? `:\n     ${settings}` : "."}\n  2. Commit this file and push it.${address ? ` Then the site is at:\n     ${address}` : ""}\n`);
 		process.exit();
 	}
 	if (is_checking) {

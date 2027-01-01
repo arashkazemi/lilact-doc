@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ejectTemplate, findProject, makeSite, writeSite } from "../src/node.js";
+import { ejectTemplate, findProject, makeSite, writeSite, writeWorkflow } from "../src/node.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const place = fs.mkdtempSync(path.join(os.tmpdir(), "lilact-doc-"));
@@ -30,7 +30,7 @@ const pagesOf = files => [...files.keys()].filter(x => x.endsWith(".html") && !x
 test("a project without any configuration", () => {
 	const { files, warnings, doc } = make(path.join(here, "project"), { config: undefined });
 	assert.deepEqual(warnings, []);
-	assert.deepEqual(pagesOf(files), ["index.html", "start.html", "math.html", "library.html", "guide/index.html", "guide/themes.html", "api/Button.html", "api/hooks.html", "api/Card.html", "api/internal.html", "api/index.html"]);
+	assert.deepEqual(pagesOf(files), ["index.html", "start.html", "math.html", "library.html", "guide/index.html", "api/Button.html", "api/hooks.html", "api/Card.html", "api/internal.html", "api/index.html"]);
 	assert.equal(doc.name, "petal-ui");
 
 	const home = files.get("index.html"), start = files.get("start.html"), button = files.get("api/Button.html");
@@ -153,6 +153,24 @@ test("own templates and styles", () => {
 
 	fs.writeFileSync(path.join(root, "doc-theme/Banner.jsx"), "\nexport default () => <p>{</p>;");
 	assert.throws(() => make(root), /Banner\.jsx, line 2/);
+});
+
+test("the workflow for GitHub Pages", () => {
+	const root = folder({ ".git/HEAD": "ref: refs/heads/next", ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main", ".git/config": "[remote \"origin\"]\n\turl = git@github.com:Ann/petals.git", "README.md": "# Hi", "package.json": { devDependencies: { lilact: "1" } }, "package-lock.json": {} });
+	const given = { out: "public/docs", name: "Ann's: petals", search: false, editor: true };
+	const { file, ...about } = writeWorkflow(findProject(root, given), given);
+	assert.deepEqual(about, { branch: "main", settings: "https://github.com/Ann/petals/settings/pages", address: "https://ann.github.io/petals/" });
+	const text = fs.readFileSync(file, "utf8");
+	assert.equal(path.relative(root, file), path.normalize(".github/workflows/docs.yml"));
+	for (const x of ["branches: [\"main\"]", "- run: npm ci\n", "- run: \"npx lilact-doc --out public/docs --name 'Ann'\\\\''s: petals' --no-search --editor\"\n", "path: public/docs\n"]) assert.ok(text.includes(x), x);
+	assert.throws(() => writeWorkflow(findProject(root), {}), /docs\.yml is already there/);
+
+	// a package in a larger repository, and a folder that has no package
+	const large = folder({ ".git/HEAD": "ref: refs/heads/trunk", "pnpm-lock.yaml": "", "packages/a/package.json": {}, "packages/a/README.md": "# A" });
+	const inner = fs.readFileSync(writeWorkflow(findProject(path.join(large, "packages/a"))).file, "utf8");
+	assert.match(inner, /branches: \["trunk"\][^]*- run: corepack enable && pnpm install --frozen-lockfile\n {6}- run: npx --yes lilact-doc@\d+\.\d+\n {8}working-directory: packages\/a\n[^]*path: packages\/a\/site\n/);
+	const texts = folder({ ".git/HEAD": "", "README.md": "# A" });
+	assert.ok(!fs.readFileSync(writeWorkflow(findProject(texts)).file, "utf8").includes("install"));
 });
 
 test("writing doesn't touch other files", () => {
