@@ -22,8 +22,8 @@ export async function listen(server, port) {
 
 const escapeValue = text => text.replace(/[&"<>]/g, x => `&#${x.charCodeAt(0)};`);
 
-// What only who has the token can ask for, see template.js and packages.js. The commands tell by themselves how they go.
-const OTHERS = ["look", "begin", "install", "packages", "newerPackages", "searchPackages", "changePackages"];
+// What only who has the token can ask for, see template.js, packages.js and app.js. The commands tell by themselves how they go.
+const OTHERS = ["look", "begin", "install", "packages", "newerPackages", "searchPackages", "changePackages", "sourceOf"];
 
 /** Two hours. */
 export const TOKEN_TIME = 2 * 60 * 60 * 1000;

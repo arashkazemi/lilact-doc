@@ -33,7 +33,7 @@ function Block({ block: x, is_tight, ...props }) {
 		return <Tag id={id} dir="auto"><a className="anchor" href={`#${id}`} aria-label="Link to this section">#</a>{text(x.text)}</Tag>;
 	}
 	case "code": {
-		const [language = "", ...options] = x.info.split(/[\s,{]+/);
+		const [language = "", ...options] = x.info.replace(/title="[^"]*"/, "").split(/[\s,{]+/);
 		const title = x.info.match(/title="([^"]*)"/)?.[1];
 		if (options.includes("live") && page.options.live !== false) return <Example code={x.text} language={language} title={title} options={options.filter(y => y !== "live").join(" ")}/>;
 		return <Code code={x.text} language={language} title={title}/>;

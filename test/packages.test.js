@@ -41,6 +41,11 @@ test("the packages that are there", async t => {
 
 	write("parts/shop/package.json", { dependencies: { a: "^1.0.0", missing: "*", "../evil": "1" }, devDependencies: { "@ann/b": "workspace:*" } });
 	assert.deepEqual(project.packages().list.map(x => [x.name, x.installed, x.is_dev]), [["a", "1.2.3", false], ["missing", undefined, false], ["@ann/b", "2.0.0", true]]);
+	// npm would replace a link by a folder that only has the new ones
+	fs.renameSync(path.join(inner, "node_modules"), path.join(root, "packages"));
+	fs.symlinkSync(path.join(root, "packages"), path.join(inner, "node_modules"), "junction");
+	assert.throws(() => project.changePackages({ way: "remove", name: "a" }), /is a link to/);
+	assert.deepEqual(ran, []);
 	write("parts/shop/package.json", "{");
 	assert.throws(() => project.packages(), /has a mistake/);
 

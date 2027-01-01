@@ -32,6 +32,11 @@ export class Project {
 			const frame = Object.assign(document.createElement("iframe"), { className: "app-view", title: `${this.app.index.name || "The project"} itself`, allowFullscreen: true });
 			frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock allow-presentation"); // everything but leaving this page
 			frame.src = src;
+			const { origin } = new URL(src);
+			addEventListener("message", ({ source, origin: from, data }) => { // the button of the inspector, see follow.js
+				const [name, line] = source === frame.contentWindow && from === origin && Array.isArray(data?.lilact_doc_source) ? data.lilact_doc_source : [];
+				if (typeof name === "string" && Number.isInteger(line) && line >= 0) this.openSourceOf(name, line);
+			});
 			document.body.append(frame);
 		}
 		if (is_shown) this.app.closeText();
@@ -94,6 +99,15 @@ export class Project {
 			return app.set({ dialog: "token", afterDialog: () => this.openSource(place) });
 		}
 		await this.openCode(path, line - 1, true);
+	}
+	/** Opens the code that the app names, as the bundler or the browser knows it. */
+	async openSourceOf(name, line) {
+		try {
+			const path = await this.app.files.place.sourceOf(name);
+			if (!path) throw new Error(`The code of this component is in ${name.slice(0, 200)}, and not in a file of the project that can be opened.`);
+			await this.openSource(`${path}:${line + 1}`);
+		}
+		catch (error) { this.app.set(error.is_locked ? { dialog: "token", afterDialog: () => this.app.files.place.key && this.openSourceOf(name, line) } : { problem: error.message }); }
 	}
 	/** Opens the packages of npm at the side. */
 	openPackages() {

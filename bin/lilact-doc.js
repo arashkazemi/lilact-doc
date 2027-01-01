@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { ejectTemplate, findApp, findBundler, findProject, makeSite, openFiles, serve, serveApp, startBundler, THEME, watch, writeSite, writeWorkflow } from "../src/node.js";
+import { ejectTemplate, findApp, findBundler, findProject, findSource, makeSite, openFiles, serve, serveApp, startBundler, THEME, watch, writeSite, writeWorkflow } from "../src/node.js";
 import { runCommand } from "../src/bundler.js";
 import { commandFor, findManager, openPackages } from "../src/packages.js";
 import { isNewProject, openTemplates } from "../src/template.js";
@@ -152,6 +152,7 @@ try {
 		if (own_files) for (const x of [
 			openTemplates(project.root, { wanted, is_whole, getCommand: () => commandFor(findManager(project.root), { way: "install" }), onBegin(is_own) { is_trusted = is_own; }, onRun: runManager }),
 			is_whole ? openPackages(project.root, { isTrusted: () => is_trusted, onRun: runManager }) : {},
+			{ sourceOf: ({ name }) => ({ path: findSource(project.root, pageOfApp() ?? "", String(name)) }) },
 		]) Object.defineProperties(own_files, Object.getOwnPropertyDescriptors(x));
 		const server = await serve(() => files, Number(port ?? 4400), own_files, () => { again(); watcher.skip(); bundler?.again(); }, token => console.log(`\n  A new token for saving${lasts}. The older one isn't accepted anymore.\n  ${token}\n\n  Or open this address:\n  ${server.address}#token=${token}\n`), { token_time });
 		console.log(`\n  ${summary}\n  ${server.address}${server.token ? `#token=${server.token}\n\n  Saving needs this token${lasts}. The address above has it already.\n  ${server.token}` : ""}\n`);

@@ -123,6 +123,11 @@ test("marks and kinds", () => {
 	live.setLive(true);
 	assert.deepEqual([live.active.value, live.active.selection], ["```tsx live\nab\n```", [13, 13]]);
 	assert.equal(live.is_live, true);
+	live.setLiveOption("hide", true);
+	live.setLiveOption("console", true);
+	assert.deepEqual([live.active.value, live.hasLiveOption("hide")], ["```tsx live hide console\nab\n```", true]);
+	live.setLiveOption("hide", false);
+	assert.deepEqual([live.active.value, live.hasLiveOption("hide"), live.active.selection], ["```tsx live console\nab\n```", false, [21, 21]]);
 	assert.equal(select("```bash\na\n```", 0, 0).is_live, undefined);
 	const other = new Editor("```tsx\na\n```\n\nb");
 	other.open(other.chunks[1].id, 0);

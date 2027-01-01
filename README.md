@@ -173,7 +173,7 @@ The button with the brackets at the top now opens the files at the side: the cod
 
 #### The packages
 
-*Packages*, above the files, shows what the project uses from npm, and what of it isn't installed yet. Write a name to add one, like `zustand` or `react@19`. The names that are like it are suggested, and *Only for development* puts it there. *Look for newer versions* shows what can be updated.
+*Packages*, above the files, shows what the project uses from npm, and what of it isn't installed yet. Write a name to add one, like `zustand` or `react@19`. The names that are like it are suggested, and *Only for development* puts it there. *Look for newer versions* shows what can be updated. The list is the one in the `package.json`, and *not installed* means that the package is in it, but not in `node_modules`.
 
 It uses the package manager of your project, npm, pnpm, yarn or bun, by its lock file, and you see what that says. Only the names of packages are taken, no addresses. Installing can run scripts of a package on your computer, as it does in the terminal, so look at the name before you press *Install*. The suggestions ask the registry of npm for what you have written.
 
@@ -192,6 +192,8 @@ Another command can be in the [options](#options), like `"bundler": "npx vite bu
 *Docs* and *App*, beside the name of the project, choose what is shown: its documentation, or the page of the project itself. The code stays at the side. What you have done in the app stays while you switch. <kbd>⋯</kbd> also opens it in a tab. After a change it takes what is new as soon as the bundler is ready. With [`lilact-bundler --hot`](https://arashkazemi.github.io/lilact/#in-a-bundle), only the components that are changed are replaced, and the app keeps its state. With another bundler, the page is loaded again.
 
 While the app is shown, the button with the pointer opens the [inspector](https://arashkazemi.github.io/lilact/#the-inspector): the components, what they have, and why they were drawn. It is for the apps that use Lilact 1.6 or newer. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> in the app does the same while its debug mode is on. If the app has another server, add `import "lilact/inspector"` to the code that is only for the development, unless its bundler puts the inspector beside the bundle.
+
+For the component that is chosen in the inspector, *Open its code* shows at the side what it returns, and *Open where it is used* shows the place that it is written in. This needs Lilact 1.7.1 or newer, and a bundle that knows its files: one of `lilact-bundler` with `--hot` or `--mode development`, or a page without a bundler.
 
 It is found if it is `index.html`, or in `public`, `static`, `www` or `demo`, also if you make it later. Otherwise tell it with the option `app` or `--app`. If your project has a server of its own, like the one of Vite, start that one and give its address:
 
@@ -445,6 +447,9 @@ return <Button onPress={() => setCount(count + 1)}>Pressed {count} times</Button
   This is also needed for the libraries that your own package imports, if its examples should run. When such a library uses React, let it use the one of the page: `"https://esm.sh/@radix-ui/react-dialog?external=react,react-dom"`.
 
 - `live fixed` shows an example that can't be changed, and `live hide` shows only its result.
+- `live console` also shows what the example writes to the console, like `console.log(count)`. It can be together with the others: `live hide console`.
+
+In the editor, *Code* and *Console* beside the button *Live* do the same as `hide` and `console`.
 
 Each example has its own frame, so it can't disturb the page. They run with Lilact, which is about 70 KB and is loaded only in the pages that have an example. Browsers allow them only when the page comes from a server, and not when a file is opened from the disk.
 

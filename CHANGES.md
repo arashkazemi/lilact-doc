@@ -1,5 +1,13 @@
 # Changes
 
+## 0.4.4
+
+- **From the app to its code:** with Lilact 1.7.1, the [inspector](README.md#your-app) has two buttons for a component. *Open its code* shows what it returns, and *Open where it is used* the place that it is written in, beside the app and at the right line.
+- **The console of a [live example](README.md#live-examples):** ` ```tsx live console ` shows below the result what the example writes to the console. In the editor, *Code* and *Console* beside *Live* choose what the readers see.
+- [*Packages*](README.md#the-packages) asks before one is removed, and tells that the list is the one of the `package.json`. If `node_modules` is only a link to another folder, nothing is changed: npm would take the link away, and everything in it would be missing.
+- `npm run try`, for working on lilact-doc itself: its packages are a real part of the sample project now. Before, removing or adding one took all of them away until the next start.
+- A title of an example can have the words `live`, `fixed` and `hide`.
+
 ## 0.4.3
 
 - The button for the [inspector](README.md#your-app) also works if the bundle of your app was made without `--hot`. The inspector wasn't beside it then, and only a message came.

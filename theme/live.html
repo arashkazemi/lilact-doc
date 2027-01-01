@@ -42,12 +42,54 @@ function completed(code) {
 	return `${begin}${head}; export default function Example() { ${code.slice(head.length)}\n}`;
 }
 
+// What the example writes to the console is also shown below it, if the page asks for it
+const describeValue = (x, depth = 0) => {
+	try {
+		if (typeof x === "string") return depth ? JSON.stringify(x) : x;
+		if (typeof x === "function") return `ƒ ${x.name}()`;
+		if (typeof x === "bigint") return `${x}n`;
+		if (typeof x !== "object" || x === null) return String(x);
+		if (x instanceof Error) return `${x.name}: ${x.message}`;
+		if (x instanceof Node) return x.nodeType === 1 ? x.cloneNode(false).outerHTML : x.nodeName;
+		if (x.entity || x.$$typeof) return "<…/>";
+		if (x instanceof Date || x instanceof RegExp) return String(x);
+		const type = x.constructor?.name ?? "Object", is_list = Array.isArray(x) || x instanceof Set, is_map = x instanceof Map, all = is_list || is_map ? [...x] : Object.keys(x);
+		if (depth > 2) return is_list ? `[… ${all.length}]` : "{…}";
+		const inner = all.slice(0, 50).map(y => is_list ? describeValue(y, depth + 1) : is_map ? `${describeValue(y[0], depth + 1)} => ${describeValue(y[1], depth + 1)}` : `${y}: ${describeValue(x[y], depth + 1)}`).join(", ") + (all.length > 50 ? ", …" : "");
+		return `${/^(?:Object|Array)$/.test(type) ? "" : `${type} `}${is_list ? `[${inner}]` : inner ? `{ ${inner} }` : "{}"}`;
+	}
+	catch { return "…"; }
+};
+let lines = [], waiting;
+const write = line => {
+	lines = [...lines.slice(-199), line]; // a loop can write a lot
+	waiting ??= setTimeout(() => { waiting = undefined; send({ lines: lines.splice(0) }); }, 30);
+};
+function showConsole() {
+	if (console.is_shown) return;
+	Object.defineProperty(console, "is_shown", { value: true });
+	for (const level of ["log", "info", "debug", "warn", "error"]) {
+		const own = console[level];
+		console[level] = (...values) => {
+			own.apply(console, values);
+			if (typeof values[0] === "string" && /%[sdifoOc]/.test(values[0])) { // like "%s flowers"
+				const [text, ...more] = values;
+				values = [text.replace(/%([sdifoOc%])/g, (all, x) => x === "%" ? "%" : !more.length ? all : x === "c" ? (more.shift(), "") : describeValue(more.shift())), ...more];
+			}
+			write({ level, text: values.map(x => describeValue(x)).join(" ").slice(0, 5000) });
+		};
+	}
+	const { clear } = console;
+	console.clear = () => { clear.call(console); lines = []; write({ level: "clear" }); };
+}
+
 let turn = 0, is_react = false;
 addEventListener("message", async ({ data, source }) => {
 	if (source !== page) return;
 	if (data.scheme) document.documentElement.style.colorScheme = data.scheme;
 	if (data.code === undefined) return;
 	const own = ++turn;
+	if (data.has_console) { showConsole(); lines = []; }
 	try {
 		if (has_libraries) await Lilact.require("first.js", { isLazy: true }); // some of them need it as soon as they are loaded
 		const is_loaded = Boolean(Lilact.importObjectPaths[name]);

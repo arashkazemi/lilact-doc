@@ -414,6 +414,19 @@ const TESTS = {
 			await live.waitFor({ state: "detached" });
 			await until(own("```tsx live\nexport"), "it isn't in the file");
 
+			// what is shown of it
+			write("docs/01-start.md", read("docs/01-start.md").replace("<b>one</b>;", "{ console.log(\"%s flowers\", 2, { a: [1, \"b\"] }, new Map([[1, null]])); return <b>one</b>; };"));
+			const example = page.locator(".edit-box .live"), option = name => page.getByRole("checkbox", { name });
+			await example.locator("pre", { hasText: "flowers" }).click();
+			await option("Show what it writes to the console").click();
+			await until(own("```tsx live console\n"), "the console isn't in the file");
+			await option("Show the code to the readers").click();
+			assert.equal(await option("Show the code to the readers").getAttribute("aria-checked"), "false");
+			await until(own("```tsx live console hide\n"), "the code isn't hidden in the file");
+			await page.locator(".edit-box p", { hasText: "Text." }).click();
+			await example.locator(".console").getByText("2 flowers { a: [1, \"b\"] } Map { 1 => null }").waitFor();
+			assert.equal(await example.locator(".code").isVisible(), false);
+
 			// a new one, by the menu
 			await page.keyboard.press("End");
 			await page.keyboard.press("Enter");
@@ -771,6 +784,8 @@ const TESTS = {
 				await panel.getByRole("button", { name: "Update react to 20.1.0" }).click();
 				await row("react").getByText("20.1.0").waitFor();
 				await panel.getByRole("button", { name: "Remove react" }).click();
+				await panel.getByText("Remove react?").waitFor();
+				await panel.getByRole("button", { name: "Remove", exact: true }).click();
 				await row("react").waitFor({ state: "detached" });
 
 				await field.fill("wrong; echo");
@@ -836,7 +851,7 @@ const TESTS = {
 			await keyboard.press("Control+Space");
 			await options.nth(20).waitFor();
 			await keyboard.press("ArrowDown");
-			assert.equal(await area.getAttribute("aria-activedescendant"), await options.nth(1).getAttribute("id"));
+			await until(async () => await area.getAttribute("aria-activedescendant") === await options.nth(1).getAttribute("id"), "the next one is chosen");
 			await keyboard.type("Math.fl");
 			await first.getByText("floor", { exact: true }).click();
 			await keyboard.type("(1);");
@@ -955,6 +970,35 @@ const TESTS = {
 			await page.getByRole("button", { name: "Docs", exact: true }).click();
 			await inspector.waitFor({ state: "detached" });
 		}, undefined, { more: ["--files", "--no-bundler"], prepare });
+	},
+	async "--files: from the inspector to the code"(page) {
+		// What it needs is in Lilact 1.7.1 and newer
+		if (!fs.readFileSync(path.join(root, "node_modules/lilact/dist/lilact.inspector.min.js"), "utf8").includes("onOpenSource")) return;
+		const prepare = folder => {
+			for (const x of ["public", "app"]) fs.mkdirSync(path.join(folder, x));
+			fs.writeFileSync(path.join(folder, "public/index.html"), "<!doctype html><body><div id=\"app\"></div><script type=\"module\" src=\"dist/app.js\"></script>");
+			fs.writeFileSync(path.join(folder, "app/App.tsx"), "import { createRoot } from \"lilact\";\nimport { Button } from \"../src/Button\";\n\nfunction App() {\n\treturn <main>\n\t\t<Button>Press</Button>\n\t</main>;\n}\ncreateRoot(document.getElementById(\"app\")).render(<App/>);\n");
+			fs.symlinkSync(path.join(root, "node_modules"), path.join(folder, "node_modules"), "junction");
+			const file = path.join(folder, "package.json"), values = JSON.parse(fs.readFileSync(file, "utf8"));
+			fs.writeFileSync(file, JSON.stringify({ ...values, scripts: { watch: "lilact-bundler --watch --hot --react --entry app/App.tsx --name app --out public/dist" } }));
+		};
+		await withProject(async ({ begin, read }) => {
+			const app = page.frameLocator(".app-view"), panel = page.locator(".code-panel"), marked = () => panel.evaluate(x => { const mark = x.querySelector("mark.is-here")?.getBoundingClientRect(); return [...x.querySelectorAll(".lines span")].findIndex(y => Math.abs(y.getBoundingClientRect().top - mark?.top) < 3); });
+			await page.goto(begin);
+			await page.getByRole("button", { name: "App", exact: true }).click();
+			await app.getByRole("button", { name: "Press" }).waitFor();
+			await page.getByRole("button", { name: "Inspector" }).click();
+			await app.locator("lilact-inspector .row", { hasText: "Button" }).click();
+			await app.getByRole("button", { name: "Open its code" }).click();
+			await panel.getByRole("heading", { name: "Button.tsx" }).waitFor();
+			const line = (name, text) => read(name).split("\n").findIndex(x => x.includes(text));
+			await until(async () => await marked() === line("src/Button.tsx", "<button"), "the line of its code");
+			await app.getByRole("button", { name: "Open where it is used" }).click();
+			await panel.getByRole("heading", { name: "App.tsx" }).waitFor();
+			await until(async () => await marked() === line("app/App.tsx", "<Button>"), "the line where it is used");
+			await page.frames().find(x => x.url().includes(`:${Number(new URL(begin).port) + 1}`)).evaluate(port => parent.postMessage({ lilact_doc_source: ["../../etc/passwd", 1] }, `http://localhost:${port}`), new URL(begin).port);
+			await page.getByRole("alert").getByText("not in a file of the project").waitFor();
+		}, undefined, { more: ["--files"], prepare });
 	},
 	async "--files: the templates"(page) {
 		await withProject(async ({ begin, read, folder }) => {

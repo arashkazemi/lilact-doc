@@ -29,6 +29,21 @@ export function findApp(root, wanted) {
 }
 
 /**
+ * The file of the project that the code of its page is from. The names in the code are paths in the project, as `lilact-bundler` writes them, or
+ * addresses of the page.
+ *
+ * @returns {string | undefined}
+ */
+export function findSource(root, page, name) {
+	try {
+		const is_address = /^https?:/.test(name), place = is_address ? path.join(root, path.dirname(page), decodeURIComponent(new URL(name).pathname)) : path.resolve(root, name);
+		const found = path.relative(fs.realpathSync(root), fs.realpathSync(place));
+		if (found.split(path.sep)[0] !== ".." && !path.isAbsolute(found) && fs.statSync(place).isFile()) return found.split(path.sep).join("/");
+	}
+	catch { /* it isn't there, or it isn't a name */ }
+}
+
+/**
  * Serves the folder of a page.
  *
  * @param {string} root - The project.
@@ -41,7 +56,7 @@ export function findApp(root, wanted) {
  */
 export async function serveApp(root, page, { port, from }) {
 	const file = path.resolve(root, page), folder = fs.realpathSync(path.dirname(file));
-	const key = crypto.randomBytes(16).toString("hex"), clients = new Set, used = new Map;
+	const follow = FOLLOW.replace("EDITOR_PORT", from), key = crypto.randomBytes(16).toString("hex"), clients = new Set, used = new Map;
 	const stateOf = x => { const about = fs.statSync(x, { throwIfNoEntry: false }); return about?.isFile() ? `${about.mtimeMs} ${about.size}` : undefined; };
 
 	// Hidden files and secrets are never given, and links can't lead out of the project
@@ -78,7 +93,7 @@ export async function serveApp(root, page, { port, from }) {
 		const bytes = fs.readFileSync(place);
 		if (!/\.html?$/i.test(place)) return void send(200, typeOf(place), bytes);
 		const text = bytes.toString("utf8"), at = text.search(/<\/head>|<body[\s>]/i);
-		send(200, "text/html; charset=utf-8", at < 0 ? text + FOLLOW : text.slice(0, at) + FOLLOW + text.slice(at));
+		send(200, "text/html; charset=utf-8", at < 0 ? text + follow : text.slice(0, at) + follow + text.slice(at));
 	});
 	await listen(server, port);
 

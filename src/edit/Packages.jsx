@@ -7,7 +7,7 @@ const { useEffect, useRef, useState } = Lilact;
 
 export function Packages({ app }) {
 	const { place } = app.files, { install } = app.project, is_running = install?.state === "running";
-	const [about, setAbout] = useState(), [newer, setNewer] = useState(), [problem, setProblem] = useState(), [busy, setBusy] = useState(false);
+	const [about, setAbout] = useState(), [newer, setNewer] = useState(), [problem, setProblem] = useState(), [busy, setBusy] = useState(false), [asked, setAsked] = useState();
 
 	async function run(action) {
 		setProblem();
@@ -23,11 +23,11 @@ export function Packages({ app }) {
 
 	if (!about) return <div className="panel-text packages" aria-busy={!problem}>{problem && <p className="problem" role="alert">{problem}</p>}</div>;
 	const { list, manager, has_file, is_trusted } = about, missing = list.filter(x => !x.installed), can_update = list.filter(x => x.installed && newer?.[x.name] && newer[x.name] !== x.installed);
-	const List = ({ title, items }) => items.length > 0 && <><h3>{title}</h3><ul>{items.map(x => <li key={x.name}>
+	const listOf = (title, items) => items.length > 0 && <><h3>{title}</h3><ul>{items.map(x => asked === x.name ? <li key={`${x.name}?`} className="is-asked"><span>Remove {x.name}?</span><button type="button" className="main is-removing" autoFocus disabled={is_running} onClick={() => { setAsked(); change({ way: "remove", name: x.name }); }}>Remove</button><button type="button" className="plain" onClick={() => setAsked()}>Cancel</button></li> : <li key={x.name}>
 		<a href={`https://www.npmjs.com/package/${x.name}`} target="_blank" rel="noopener" title={`${x.name} on npm, ${x.wanted} is wanted`}>{x.name}</a>
 		<small className={x.installed ? undefined : "is-wrong"}>{x.installed ?? "not installed"}</small>
 		{can_update.includes(x) && <button type="button" className="plain" disabled={is_running} aria-label={`Update ${x.name} to ${newer[x.name]}`} onClick={() => change({ way: "add", name: `${x.name}@${newer[x.name]}`, is_dev: x.is_dev })}>{newer[x.name]}</button>}
-		<button type="button" className="round" disabled={is_running} aria-label={`Remove ${x.name}`} title={`Remove ${x.name}`} onClick={() => change({ way: "remove", name: x.name })}><Icon name="remove"/></button>
+		<button type="button" className="round" disabled={is_running} aria-label={`Remove ${x.name}`} title={`Remove ${x.name}`} onClick={() => setAsked(x.name)}><Icon name="remove"/></button>
 	</li>)}</ul></>;
 
 	return <div className="panel-text packages">
@@ -39,11 +39,11 @@ export function Packages({ app }) {
 		{install?.output && install.state !== "done" && <Output text={install.output}/>}
 
 		{missing.length > 0 && !is_running && <p><button type="button" className="main" onClick={() => change({ way: "install" })}>{missing.length === list.length ? "Install all" : `Install what is missing (${missing.length})`}</button></p>}
-		<List title="Dependencies" items={list.filter(x => !x.is_dev)}/>
-		<List title="For development" items={list.filter(x => x.is_dev)}/>
+		{listOf("Dependencies", list.filter(x => !x.is_dev))}
+		{listOf("For development", list.filter(x => x.is_dev))}
 		{!list.length && <p>{has_file ? "There are no packages yet." : "There are no packages yet. The first one also makes a package.json."}</p>}
 		{list.length > missing.length && <p className="newer" role="status">{newer && !can_update.length ? "They are all the newest ones." : newer ? `${can_update.length} can be newer. Press a version to take it.` : <button type="button" className="plain" disabled={busy || is_running} onClick={find}>{busy ? "Looking for newer versions" : "Look for newer versions"}</button>}</p>}
-		<p className="help">The changes are made with <code>{manager}</code>.</p>
+		<p className="help">{has_file && <>This is what the <code>package.json</code> of the project lists. </>}The changes are made with <code>{manager}</code>.</p>
 	</div>;
 }
 

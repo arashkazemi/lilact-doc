@@ -109,6 +109,7 @@ function apartFrom(before, source, after, options) {
 let count = 0;
 
 const FENCE = /^( {0,3}(?:`{3,}|~{3,}))([^\n]*)/;
+const withoutWords = (info, words) => info.replace(new RegExp(`"[^"]*"|\\s+(?:${words})(?!\\S)`, "g"), x => x[0] === "\"" ? x : ""); // a title can have them
 
 export class Editor {
 	#listeners = new Set;
@@ -668,9 +669,13 @@ export class Editor {
 	}
 
 	/** Makes the open code a live example, or a usual code again. */
-	setLive(is_live) {
+	setLive(is_live) { this.#setInfo(info => is_live ? `${info.trim() || this.liveLanguage} live` : withoutWords(info, "live|fixed|hide|console")); }
+	/** Whether the open live example has a word like `hide` or `console`. */
+	hasLiveOption(name) { return this.active.value.match(FENCE)[2].replace(/"[^"]*"/g, "").split(/\s+/).includes(name); }
+	setLiveOption(name, is_on) { this.#setInfo(info => is_on ? `${info.trimEnd()} ${name}` : withoutWords(info, name)); }
+	#setInfo(change) {
 		const { value, selection } = this.active;
-		const next = value.replace(FENCE, (_, fence, info) => fence + (is_live ? `${info.trim() || this.liveLanguage} live` : info.replace(/\s+(?:live|fixed|hide)\b/g, "")));
+		const next = value.replace(FENCE, (_, fence, info) => fence + change(info));
 		const first = value.search(/\n|$/), moved = next.length - value.length;
 		this.input(next, ...selection.map(x => x > first ? x + moved : Math.min(x, next.search(/\n|$/))));
 	}

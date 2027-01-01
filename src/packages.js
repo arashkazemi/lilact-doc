@@ -91,7 +91,8 @@ export function openPackages(root, { isTrusted, onRun, fetch = globalThis.fetch 
 		},
 
 		changePackages(change) {
-			const command = commandFor(findManager(root), change);
+			const command = commandFor(findManager(root), change), packages = path.join(root, "node_modules");
+			if (fs.lstatSync(packages, { throwIfNoEntry: false })?.isSymbolicLink()) throw problem(`The folder node_modules is a link to ${fs.readlinkSync(packages)}. npm would take the link away, and everything in it would be missing here. Change the packages at that place, or remove the link first.`, 409);
 			if (!fs.existsSync(file)) { // otherwise, npm takes the next one above this folder
 				if (change.way !== "add") throw problem("There is no package.json yet.", 409);
 				fs.writeFileSync(file, `${JSON.stringify({ name: path.basename(root).toLowerCase().replace(/[^a-z\d._-]+/g, "-").replace(/^[-._]+/, "") || "my-project", version: "0.1.0", private: true, type: "module" }, null, 2)}\n`);

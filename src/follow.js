@@ -26,6 +26,11 @@ new EventSource("/lilact-doc-changes").onmessage = async ({ data }) => {
 	}
 	catch (error) { console.error(error); location.reload(); }
 };
+// The inspector of Lilact 1.7.1 can open the code of a component. It opens in the page around this one, that alone can read the files.
+if (parent !== window) globalThis.LILACT_INSPECTOR_OPTIONS = {
+	...globalThis.LILACT_INSPECTOR_OPTIONS,
+	onOpenSource: ({ fileName, lineNumber }) => parent.postMessage({ lilact_doc_source: [fileName, lineNumber] }, `${location.protocol}//${location.hostname}:EDITOR_PORT`),
+};
 // The button for the inspector is in the page around this one
 addEventListener("message", async ({ data, origin, source }) => {
 	if (data !== "lilact-doc-inspector" || source !== parent || source === window || new URL(origin).hostname !== location.hostname) return;

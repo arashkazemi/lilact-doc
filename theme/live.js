@@ -33,12 +33,12 @@ function makeFrame(id, title) {
 // Safari takes the window whose function is still running for the sender. So nothing can come after "return" here, as such a call ends the function first.
 function tell(target, message) { target?.postMessage(message, "*"); }
 const showProblem = ({ problem }, text) => { problem.textContent = text; problem.hidden = !text; };
-async function run(view, code, is_changed = false) {
+async function run(view, code, is_changed = false, has_console = false) {
 	const sources = await loadSources(code);
-	tell(view.contentWindow, { scheme: schemeNow(), code, sources, is_changed });
+	tell(view.contentWindow, { scheme: schemeNow(), code, sources, is_changed, has_console });
 }
 
-const runIn = (box, is_changed) => run(box.view, box.input.value, is_changed).catch(error => showProblem(box, error.message));
+const runIn = (box, is_changed) => { box.log?.replaceChildren(); return run(box.view, box.input.value, is_changed, Boolean(box.log)).catch(error => showProblem(box, error.message)); };
 
 const boxes = new Map;
 const schemeNow = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -50,8 +50,21 @@ addEventListener("message", ({ data, source }) => {
 	if (data.begins) loadModules().then(modules => tell(source, { modules, settings }), error => showProblem(box, error.message));
 	if (data.ready) runIn(box);
 	if (data.height !== undefined) box.view.style.height = `${Math.min(1200, data.height)}px`;
+	if (data.lines) addLines(box, data.lines);
 	if (data.error !== undefined) showProblem(box, data.error ? `${data.error.message}${data.error.line !== undefined ? ` (line ${data.error.line + 1})` : ""}` : "");
 });
+
+// What an example has written to the console
+function addLines({ log }, lines) {
+	if (!log) return;
+	const is_at_end = log.scrollTop + log.clientHeight > log.scrollHeight - 20;
+	for (const { level, text } of lines) {
+		if (level === "clear") { log.replaceChildren(); continue; }
+		log.append(Object.assign(document.createElement("p"), { className: /^(?:warn|error)$/.test(level) ? `is-${level}` : "", textContent: text }));
+	}
+	while (log.childElementCount > 200) log.firstChild.remove();
+	if (is_at_end) log.scrollTop = log.scrollHeight;
+}
 
 const escape = text => text.replace(/[&<>]/g, x => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x]);
 const colored = (code, language) => highlight(code, language).map(({ text, kind }) => kind ? `<span class="${kind}">${escape(text)}</span>` : escape(text)).join("");
@@ -73,6 +86,12 @@ function start(element) {
 
 	element.prepend(view);
 	element.append(problem);
+	if (options.includes("console")) {
+		box.log = Object.assign(document.createElement("div"), { className: "console", tabIndex: 0 });
+		box.log.setAttribute("role", "log");
+		box.log.setAttribute("aria-label", "The console of the example");
+		view.after(box.log);
+	}
 	element.classList.add("is-running");
 	if (options.includes("hide")) { own_code.hidden = true; return; }
 	if (input.readOnly) return;

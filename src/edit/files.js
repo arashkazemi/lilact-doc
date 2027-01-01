@@ -68,6 +68,8 @@ export class ServerFiles {
 	list() { return this.#ask("list", {}); }
 	/** Where the page of the project itself is: `{ address }`, or `{ port, start }`. */
 	app() { return this.#ask("app", {}); }
+	/** The path of the file that a code of this page is from, if it is in the project. */
+	async sourceOf(name) { return (await this.#ask("sourceOf", { name })).path; }
 	/** What a template has, before it is written. */
 	look(source) { return this.#ask("look", { source }); }
 	begin(id, name) { return this.#ask("begin", { id, name }); }

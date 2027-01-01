@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const folder = path.join(os.tmpdir(), "lilact-doc-try");
+const home = path.join(os.tmpdir(), "lilact-doc-try"), folder = path.join(home, "petal-ui");
 const run = (...args) => spawnSync(process.execPath, args, { stdio: "inherit" }).status;
 
 if (run(path.join(root, "scripts/build.mjs"))) process.exit(1);
@@ -15,10 +15,12 @@ if (run(path.join(root, "scripts/build.mjs"))) process.exit(1);
 // The copy stays from one time to the next. What you haven't changed in it follows the project of the tests, by the list of what was copied.
 const source = path.join(root, "test/project"), mark = path.join(folder, ".copied.json");
 const hashOf = file => fs.existsSync(file) ? createHash("sha256").update(fs.readFileSync(file)).digest("hex") : undefined;
-if (fs.existsSync(folder) && !fs.existsSync(mark)) { // it is made before there was a list
-	const older = `${folder}-${Date.now()}`;
-	fs.renameSync(folder, older);
-	console.log(`The project is copied anew. The one of an older version is now in ${older}.`);
+if (fs.existsSync(path.join(home, "package.json"))) { // the project of an older version was there itself
+	const older = `${home}-${Date.now()}`;
+	fs.renameSync(home, older);
+	fs.mkdirSync(home);
+	if (fs.existsSync(path.join(older, ".copied.json"))) fs.renameSync(older, folder);
+	else console.log(`The project is copied anew. The one of an older version is now in ${older}.`);
 }
 const copied = fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark, "utf8")) : {};
 const names = fs.readdirSync(source, { recursive: true }).filter(x => fs.statSync(path.join(source, x)).isFile());
@@ -57,10 +59,15 @@ for (const [name, text] of Object.entries(APP)) if (!fs.existsSync(path.join(fol
 	fs.writeFileSync(path.join(folder, name), text);
 }
 const about = path.join(folder, "package.json"), values = JSON.parse(fs.readFileSync(about, "utf8"));
-values.scripts ??= { watch: "lilact-bundler --watch --react --entry app/App.tsx --name app --out public/dist" };
+const watch = "lilact-bundler --watch --hot --react --entry app/App.tsx --name app --out public/dist";
+if (!values.scripts || values.scripts.watch === watch.replace(" --hot", "")) values.scripts = { ...values.scripts, watch }; // the one of an older version
+if (!values.dependencies?.lilact) { // the app uses it, and it takes the place of React there
+	const { react = "^19.0.0", ...others } = values.dependencies ?? {}, { version } = JSON.parse(fs.readFileSync(path.join(root, "node_modules/lilact/package.json"), "utf8"));
+	Object.assign(values, { dependencies: { lilact: `^${version}`, ...others }, peerDependencies: { react, ...values.peerDependencies } });
+}
 fs.writeFileSync(about, `${JSON.stringify(values, null, 2)}\n`);
-const packages = path.join(folder, "node_modules");
-if (fs.lstatSync(packages, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(packages); // it can be of an older folder
-if (!fs.existsSync(packages)) fs.symlinkSync(path.join(root, "node_modules"), packages, "junction");
+// The packages of lilact-doc are used from above the project. In it, npm would take the link away with the first change.
+for (const x of [home, folder]) { const link = path.join(x, "node_modules"); if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link); }
+fs.symlinkSync(path.join(root, "node_modules"), path.join(home, "node_modules"), "junction");
 console.log(`\nThe project is in ${folder}. What you change there stays, until you remove the folder.\n`);
 process.exitCode = run(path.join(root, "bin/lilact-doc.js"), folder, "--edit", ...process.argv.slice(2));
