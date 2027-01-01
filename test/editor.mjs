@@ -870,6 +870,15 @@ export default () => {
 			assert.match(await page.title(), /^Script/);
 		});
 	},
+	async "an example runs, even if a file of it doesn't come at first"(page) {
+		await withProject(async ({ begin }) => {
+			let failed = 0;
+			await page.route(/\/assets\/(?:libraries|source)\//, route => failed++ < 4 ? route.abort() : route.continue());
+			await page.goto(begin.replace("#", "start.html#"));
+			await page.frameLocator(".live iframe").first().getByText("Pressed 0 times").waitFor();
+			assert.ok(failed > 0);
+		});
+	},
 	async "what an example leaves out is completed"(page) {
 		await withProject(async ({ url }) => {
 			await page.goto(`${url}start.html`);
@@ -994,7 +1003,7 @@ export default () => {
 			await page.getByRole("button", { name: "Connect to OpenRouter" }).click();
 			await until(() => login, "it goes to OpenRouter");
 			await page.goto(`${login.callback_url}?code=the-code`); // as OpenRouter does
-			await ask.waitFor();
+			await ask.waitFor().catch(async error => { throw new Error(`${error.message}\n${page.url()}\n${await page.locator("aside").allInnerTexts()}\n${await page.evaluate(() => JSON.stringify(sessionStorage))}`); });
 			assert.equal(page.url(), `${url}start.html`);
 			assert.equal(login.code, "the-code");
 			assert.equal(createHash("sha256").update(login.code_verifier).digest("base64url"), login.code_challenge);
@@ -1091,11 +1100,14 @@ export default () => {
 };
 
 const wanted = process.argv.slice(2).filter(x => x in playwright), only = process.argv.slice(2).find(x => !(x in playwright));
+// The service worker of the pages is only tried in Chromium. With it, the other test browsers no longer let a test answer the requests.
+const WORKERS = { chromium: "allow", firefox: "block", webkit: "block" };
+
 for (const name of wanted.length ? wanted : ["chromium", "firefox", "webkit"]) {
 	const browser = await playwright[name].launch();
 	for (const [title, run] of Object.entries(TESTS)) {
 		if (only && !title.includes(only)) continue;
-		const context = await browser.newContext(title.includes("on a phone") ? { viewport: { width: 390, height: 780 }, hasTouch: true, ...name !== "firefox" && { isMobile: true } } : { viewport: { width: 1300, height: 900 } });
+		const context = await browser.newContext({ ...title.includes("on a phone") ? { viewport: { width: 390, height: 780 }, hasTouch: true, ...name !== "firefox" && { isMobile: true } } : { viewport: { width: 1300, height: 900 } }, serviceWorkers: WORKERS[name] });
 		context.setDefaultTimeout(10000);
 		const page = await context.newPage(), errors = [];
 		page.on("pageerror", x => errors.push(x.message));

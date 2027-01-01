@@ -130,10 +130,13 @@ const TESTS = {
 	},
 };
 
+// The service worker of the pages is only tried in Chromium. With it, the other test browsers no longer let a test answer the requests.
+const WORKERS = { chromium: "allow", firefox: "block", webkit: "block" };
+
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : ["chromium", "firefox", "webkit"]) {
 	const browser = await playwright[name].launch();
 	for (const [title, run] of Object.entries(TESTS)) {
-		const context = await browser.newContext(title.includes("phone") ? phone : {});
+		const context = await browser.newContext({ ...title.includes("phone") && phone, serviceWorkers: WORKERS[name] });
 		context.setDefaultTimeout(10000);
 		const page = await context.newPage(), errors = [];
 		page.on("pageerror", x => errors.push(x.message));
