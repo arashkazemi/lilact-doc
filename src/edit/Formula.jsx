@@ -47,7 +47,7 @@ export function FormulaTools({ formula, at, is_block, drawMath, onInsert, onChan
 	const goTo = (place, wanted) => { next.current = { place, wanted }; hold(wanted && { begin: wanted.begin, name: wanted.name }); };
 	useLayoutEffect(() => {
 		if (!next.current) return;
-		const { place = at, wanted, is_new } = next.current;
+		const { place = at, is_new } = next.current;
 		if (is_new) return goTo(place, path.at(-1)); // the fields of what was put in
 		next.current = undefined;
 		if (!item) return;

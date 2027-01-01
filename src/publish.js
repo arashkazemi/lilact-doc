@@ -23,7 +23,7 @@ function branchOf(root) { // the one of the repository, or the one that is open 
  * @param {object} [given] - The options that are only given in the command. The workflow gives them too.
  * @returns {{ file: string, branch: string, settings?: string, address?: string }} Where it is, and the pages on GitHub.
  */
-export function writeWorkflow({ root, out, repository }, given = {}) {
+export function writeWorkflow({ root, out, repository, options: { url } = {} }, given = {}) {
 	let top = root;
 	while (!has(top, ".git") && path.dirname(top) !== top) top = path.dirname(top);
 	if (!has(top, ".git")) throw new Error(`${root} isn't in a git repository. Begin one with "git init".`);
@@ -42,7 +42,7 @@ export function writeWorkflow({ root, out, repository }, given = {}) {
 	const { version } = JSON.parse(read(new URL("../package.json", import.meta.url)));
 	const is_installed = ["dependencies", "devDependencies"].some(x => pkg[x]?.["lilact-doc"] || pkg[x]?.lilact);
 	const options = Object.entries(given).flatMap(([name, x]) => x === true ? `--${name}` : x === false ? `--no-${name}` : [x].flat().map(x => `--${name} ${inShell(x)}`));
-	step([is_installed ? "npx lilact-doc" : `npx --yes lilact-doc@${version.replace(/\.\d+$/, "")}`, ...options].join(" "), root);
+	step([is_installed ? "npx lilact-doc" : `npx --yes lilact-doc@${version.replace(/\.\d+$/, "")}`, ...options, ...url ? [] : ["--url \"${{ steps.site.outputs.base_url }}\""]].join(" "), root);
 
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, `# Puts the documentation on GitHub Pages after every push. It was made by "npx lilact-doc --github", and can be changed.
@@ -70,7 +70,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-${steps.join("\n")}
+${url ? "" : `      - uses: actions/configure-pages@v6 # knows the address of the site
+        id: site
+`}${steps.join("\n")}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${inYAML(unix(path.relative(top, out)))}

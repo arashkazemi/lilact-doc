@@ -38,7 +38,7 @@ export function readDoc({ resolver, entries = [], pages = [], readme, name = "Do
 		const path = beside(x.path);
 		const text = !/(?:^|\/)index\.md$/.test(path) || x.path.includes("/") ? resolver(path) : undefined;
 		x.document = parse(x.text ?? "", x.position?.path ?? x.path, x.position);
-		if (text != null && path !== readme) x.guide = parse(withoutFront(text).text, path);
+		if (text != null && path !== readme) x.guide = Object.assign(parse(withoutFront(text).text, path), { text: withoutFront(text).text });
 	}
 	const taken = new Set(doc.modules.filter(x => x.guide).map(x => beside(x.path)));
 
@@ -87,7 +87,7 @@ export function readDoc({ resolver, entries = [], pages = [], readme, name = "Do
 		const clean = [...parts.length > 0 && /^(?:docs?|pages?|documentation|guides?)$/i.test(parts[0]) ? parts.slice(1) : parts, withoutNumber(file).replace(/\.(?:md|markdown)$/i, "")];
 		if (/^(?:readme|index)$/i.test(clean.at(-1)) && clean.length > 1) clean[clean.length - 1] = "index";
 		return {
-			path, title, document, is_home, front,
+			path, title, document, text, is_home, front,
 			label: front.label ?? (is_home && !front.title ? "Overview" : title),
 			href: is_home ? "index.html" : `${clean.map(x => slugOf(x) || "page").join("/").replace(/^index$/, "overview").replace(/^(api|assets)(?=\/|$)/, "$1-guide")}.html`,
 			folder: is_home ? "" : clean.slice(0, -1).join("/"),
@@ -103,6 +103,7 @@ function withFinders(doc) {
 		return doc.names.get(name) ?? doc.names.get(name.replace(/\(\)$/, "")) ?? doc.names.get(name.replace(/^[\w-]+\./, "")) ?? doc.names.get(name.replace(/\.\w+$/, "")); // or what it is a part of
 	};
 	doc.linkFor = (href, from) => linkFor(doc, href, from);
+	doc.withLinks = withLinks;
 	return doc;
 }
 
@@ -159,17 +160,18 @@ export function uniqueSlug(text, used) {
 	return count ? `${slug}-${count}` : slug;
 }
 
-// Parses a text, where the names of the code can be links: {@link Name} and [[Name]]
-const makeParser = math => function parse(text, path, position) {
-	const linked = text.replace(/(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|(?<!`)(`+)(?!`)(?:[^`]|(?!\2(?!`))`)+?\2(?!`)|\{@link(?:code|plain)?\s+([^\s|}]+)(?:\s*\|\s*|\s+)?([^{}]*)\}|\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (all, fence, ticks, target, label, target2, label2) => {
+// The names of the code can be links: {@link Name} and [[Name]]
+function withLinks(text) {
+	return text.replace(/(?<=^|\n)[ \t>]*(`{3,}|~{3,})[^]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|(?<!`)(`+)(?!`)(?:[^`]|(?!\2(?!`))`)+?\2(?!`)|\{@link(?:code|plain)?\s+([^\s|}]+)(?:\s*\|\s*|\s+)?([^{}]*)\}|\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (all, fence, ticks, target, label, target2, label2) => {
 		if (fence || ticks) return all; // a code stays as it is
 		const to = target ?? target2;
 		if (!target && !/^[\w$.#]+$/.test(to)) return all;
 		const shown = (label || label2)?.trim();
 		return `[${shown || (/^\w+:/.test(to) ? to : `\`${to.replace(/^.*\.(?=\w+$)/, "")}\``)}](${/^\w+:/.test(to) ? to : `name:${to}`})`;
 	});
-	return { ...parseMarkdown(linked, { math }), path, position };
-};
+}
+
+const makeParser = math => function parse(text, path, position) { return { ...parseMarkdown(withLinks(text), { math }), path, position }; };
 
 // Where a link of a Markdown file goes: another page, a name of the code, a file that is copied, or the repository.
 function linkFor(doc, href, from) {

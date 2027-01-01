@@ -25,6 +25,7 @@ Nothing has to be configured. These are for what should be different, and can al
   --exclude <pattern>     what is left out. It can be given several times
   --theme <folder>        your own templates and style (doc-theme)
   --icon <file>           an SVG
+  --url <address>         where the site will be, for its sitemap.xml and the search engines
   --config <file>         another file with the options
   --port <number>         for --watch and --edit (4400)
 
@@ -33,7 +34,7 @@ Nothing has to be configured. These are for what should be different, and can al
   --app <file>            for --files: the page of the project itself, like public/index.html, an address, or --no-app
   --editor                puts the editor into the site, see the README
 
-  --no-code, --no-math, --no-search, --no-pwa, --no-live, --no-assistant   leave a part out
+  --no-code, --no-math, --no-search, --no-llms, --no-pwa, --no-live, --no-assistant   leave a part out
 `;
 
 const string = { type: "string" }, list = { type: "string", multiple: true }, flag = { type: "boolean" };
@@ -44,7 +45,7 @@ try {
 	({ values, positionals } = parseArgs({
 		args: process.argv.slice(2).filter(x => x !== "--no-bundler" && x !== "--no-app"),
 		allowPositionals: true, allowNegative: true,
-		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, config: string, port: string, "token-time": string, eject: string, github: flag, code: flag, math: flag, search: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, files: flag, bundler: string, app: string, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
+		options: { out: string, name: string, entryPoints: list, readme: string, pages: list, exclude: list, theme: string, icon: string, url: string, config: string, port: string, "token-time": string, eject: string, github: flag, code: flag, math: flag, search: flag, llms: flag, pwa: flag, live: flag, editor: flag, assistant: flag, edit: flag, files: flag, bundler: string, app: string, check: flag, watch: { ...flag, short: "w" }, help: { ...flag, short: "h" }, version: { ...flag, short: "v" } },
 	}));
 }
 catch (error) { fail(`${error.message.split(". To specify")[0]}.\n  See npx lilact-doc --help.`); }

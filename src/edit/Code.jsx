@@ -37,7 +37,7 @@ export class CodeFile {
 	async save(is_forced = false) {
 		clearTimeout(this.#timeout);
 		const { app, path, text } = this;
-		const problem = !/\.(?:md|markdown)$/i.test(path) && await app.checkCode(path, text) || (this.template && await app.previewTemplate(this.template, text));
+		const problem = !/\.(?:md|markdown)$/i.test(path) && await app.project.checkCode(path, text) || (this.template && await app.project.previewTemplate(this.template, text));
 		if (text !== this.text) return; // the newer one is on its way
 		this.problem = problem;
 		if (this.is_saved || problem && !is_forced) return this.tell();
@@ -45,7 +45,7 @@ export class CodeFile {
 		this.saved = text;
 		this.is_saving = true;
 		this.tell();
-		try { await app.files.write(path, text, from); if (this.template) app.has_new_theme = true; }
+		try { await app.files.write(path, text, from); if (this.template) app.project.has_new_theme = true; }
 		finally { this.is_saving = false; this.tell(); }
 		await app.saved();
 	}
@@ -69,14 +69,14 @@ const useStore = x => { useSyncExternalStore(x.subscribe, () => x.version, () =>
 
 export function CodePanel({ app }) {
 	useStore(app);
-	const { code } = app;
+	const { code } = app.project;
 	return <aside className="edit-panel code-panel" aria-label="Files" data-keep-open>
 		<header>
-			{code && <button type="button" className="round" aria-label="All files" title="All files" onClick={() => app.openCode()}><Icon name="back"/></button>}
+			{code && <button type="button" className="round" aria-label="All files" title="All files" onClick={() => app.project.openCode()}><Icon name="back"/></button>}
 			<h2 title={code?.path}>{code ? <>{nameOf(code.path)} <small>{code.path.split("/").slice(0, -1).join("/")}</small></> : "Files"}</h2>
-			<button type="button" className="round" aria-label="Close" onClick={() => app.setCode(false)}><Icon name="close"/></button>
+			<button type="button" className="round" aria-label="Close" onClick={() => app.project.setCode(false)}><Icon name="close"/></button>
 		</header>
-		{app.build_problem && <p className="build-problem" role="alert">The pages can't be made again: {app.build_problem.path && <button type="button" onClick={() => app.openCode(app.build_problem.path, app.build_problem.line)}>{app.build_problem.path}{app.build_problem.line !== undefined && `, line ${app.build_problem.line + 1}`}</button>} {app.build_problem.message} <span>The last good ones are shown.</span></p>}
+		{app.project.build_problem && <p className="build-problem" role="alert">The pages can't be made again: {app.project.build_problem.path && <button type="button" onClick={() => app.project.openCode(app.project.build_problem.path, app.project.build_problem.line)}>{app.project.build_problem.path}{app.project.build_problem.line !== undefined && `, line ${app.project.build_problem.line + 1}`}</button>} {app.project.build_problem.message} <span>The last good ones are shown.</span></p>}
 		{code ? <FileEditor key={code.path} app={app} file={code}/> : <FileList app={app}/>}
 		<Bundler app={app}/>
 	</aside>;
@@ -85,7 +85,7 @@ export function CodePanel({ app }) {
 function FileEditor({ app, file }) {
 	const { text, path, problem, is_saved, is_saving, original, saved, template } = useStore(file), editor = useRef(null);
 	const [asked, setAsked] = useState(), [message, setMessage] = useState();
-	useEffect(() => { if (app.code_line !== undefined) { editor.current.goTo(app.code_line); app.code_line = undefined; } });
+	useEffect(() => { if (app.project.code_line !== undefined) { editor.current.goTo(app.project.code_line); app.project.code_line = undefined; } });
 	const act = action => async event => { event?.preventDefault(); setMessage(); try { await action(event); setAsked(); } catch (error) { setMessage(error.message); } };
 	const Actions = () => <>
 		{own && !template && <button type="button" className="plain" onClick={() => setAsked("rename")}>Rename</button>}
@@ -100,10 +100,10 @@ function FileEditor({ app, file }) {
 			{problem && !asked ? <>
 				<p><strong>{is_saving ? "Saving." : is_saved ? "Saved with a mistake." : "Not saved."}</strong> {problem.line !== undefined && <button type="button" className="plain" onClick={() => editor.current.goTo(problem.line, problem.column)}>Line {problem.line + 1}</button>} {problem.message}</p>
 				{!is_saved && <button type="button" className="plain" onClick={() => problem.is_locked ? app.set({ dialog: "token" }) : file.save(true)}>{problem.is_locked ? "Give the token" : "Save it anyway"}</button>}{Actions()}
-			</> : asked === "rename" ? <form onSubmit={act(event => app.renameFile(path, new FormData(event.currentTarget).get("path").trim()))}>
+			</> : asked === "rename" ? <form onSubmit={act(event => app.project.renameFile(path, new FormData(event.currentTarget).get("path").trim()))}>
 				<input name="path" className="is-code" aria-label="The new path" defaultValue={path} autoFocus spellCheck="false" autoComplete="off"/><button className="main">Rename</button><button type="button" className="plain" onClick={() => setAsked()}>Cancel</button>
 			</form> : asked === "remove" ? <>
-				<p>{template && original !== undefined ? "Remove your copy, and use the original again?" : `Remove ${nameOf(path)}?`}</p><button type="button" className="main is-removing" onClick={act(() => app.removeFile(path))}>Remove</button><button type="button" className="plain" onClick={() => setAsked()}>Cancel</button>
+				<p>{template && original !== undefined ? "Remove your copy, and use the original again?" : `Remove ${nameOf(path)}?`}</p><button type="button" className="main is-removing" onClick={act(() => app.project.removeFile(path))}>Remove</button><button type="button" className="plain" onClick={() => setAsked()}>Cancel</button>
 			</> : <>
 				<p>{state}</p>{Actions()}
 			</>}
@@ -114,25 +114,25 @@ function FileEditor({ app, file }) {
 
 function FileList({ app }) {
 	const [list, setList] = useState(), [problem, setProblem] = useState(), [filter, setFilter] = useState(""), [is_new, setNew] = useState(false);
-	const load = () => app.listFiles().then(x => { setList(x); setProblem(); }, setProblem);
-	useEffect(() => { load(); }, [app.code_version, app.files.place?.key]);
+	const load = () => app.project.listFiles().then(x => { setList(x); setProblem(); }, setProblem);
+	useEffect(() => { load(); }, [app.project.code_version, app.files.place?.key]);
 	const words = filter.toLowerCase().split(/\s+/).filter(Boolean), isFound = x => words.every(y => x.toLowerCase().includes(y));
 	const { files = [], templates } = list ?? {}, folders = useMemo(() => Map.groupBy(files.filter(isFound), x => x.split("/").slice(0, -1).join("/")), [files, filter]);
 	const own = templates ? new Set(files.filter(x => x.startsWith(`${templates.folder}/`))) : undefined;
 
 	if (problem) return <div className="panel-text"><p>{problem.is_locked ? "The files are only for who has the token of this run." : problem.message}</p><button type="button" className="main" onClick={() => problem.is_locked ? app.set({ dialog: "token", afterDialog: load }) : load()}>{problem.is_locked ? "Give the token" : "Try again"}</button></div>;
 	if (!list) return <div className="panel-text" aria-busy="true"/>;
-	const isOpen = (folder, list) => words.length > 0 || folders.size < 6 || !folder || list.some(x => x === app.last_code || app.unsaved.has(x));
-	const Row = ({ path, name = nameOf(path), more }) => <li><button type="button" onClick={() => app.openCode(path)}><Icon name={/\.(?:md|markdown)$/i.test(path) ? "page" : "code"}/><span>{name}</span>{app.unsaved.has(path) ? <small className="is-wrong">not saved</small> : more && <small>{more}</small>}</button></li>;
-	const make = async event => { event.preventDefault(); try { await app.makeFile(new FormData(event.currentTarget).get("path").trim()); } catch (error) { setProblem(error); } };
+	const isOpen = (folder, list) => words.length > 0 || folders.size < 6 || !folder || list.some(x => x === app.project.last_code || app.project.unsaved.has(x));
+	const Row = ({ path, name = nameOf(path), more }) => <li><button type="button" onClick={() => app.project.openCode(path)}><Icon name={/\.(?:md|markdown)$/i.test(path) ? "page" : "code"}/><span>{name}</span>{app.project.unsaved.has(path) ? <small className="is-wrong">not saved</small> : more && <small>{more}</small>}</button></li>;
+	const make = async event => { event.preventDefault(); try { await app.project.makeFile(new FormData(event.currentTarget).get("path").trim()); } catch (error) { setProblem(error); } };
 	const names = templates ? [...Object.keys(templates.files), "style.css"].filter(x => isFound(`${templates.folder}/${x}`)) : [];
 
 	return <div className="panel-text file-list">
 		<div className="find"><input type="search" aria-label="Find a file" placeholder="Find a file" value={filter} onChange={event => setFilter(event.target.value)} autoComplete="off" spellCheck="false" autoFocus
-			onKeyDown={event => { if (event.key === "Enter") { const [first] = [...folders.values()].flat(); if (first) app.openCode(first); } }}/>
+			onKeyDown={event => { if (event.key === "Enter") { const [first] = [...folders.values()].flat(); if (first) app.project.openCode(first); } }}/>
 			<button type="button" className="round" aria-label="New file" title="New file" aria-pressed={is_new} onClick={() => setNew(!is_new)}><Icon name="plus"/></button></div>
 		{is_new && <form className="new-file" onSubmit={make}><input name="path" className="is-code" aria-label="The path of the new file" placeholder="src/name.tsx" required autoFocus autoComplete="off" spellCheck="false"/><button className="main">Make it</button></form>}
-		{names.length > 0 && <details open={words.length > 0 || names.some(x => `${templates.folder}/${x}` === app.last_code || app.unsaved.has(`${templates.folder}/${x}`))} key={`t${Boolean(words.length)}`}><summary>Templates of these pages</summary><ul>{names.map(x => <Row key={x} path={`${templates.folder}/${x}`} name={x} more={own.has(`${templates.folder}/${x}`) ? "yours" : undefined}/>)}</ul></details>}
+		{names.length > 0 && <details open={words.length > 0 || names.some(x => `${templates.folder}/${x}` === app.project.last_code || app.project.unsaved.has(`${templates.folder}/${x}`))} key={`t${Boolean(words.length)}`}><summary>Templates of these pages</summary><ul>{names.map(x => <Row key={x} path={`${templates.folder}/${x}`} name={x} more={own.has(`${templates.folder}/${x}`) ? "yours" : undefined}/>)}</ul></details>}
 		{[...folders].map(([folder, list]) => <details key={`${folder} ${Boolean(words.length)}`} open={isOpen(folder, list)}><summary>{folder || app.index.name || "The project"}</summary><ul>{list.map(x => <Row key={x} path={x}/>)}</ul></details>)}
 		{!folders.size && !names.length && <p>There is no such file.</p>}
 	</div>;
@@ -140,7 +140,7 @@ function FileList({ app }) {
 
 const BUNDLER = { running: "The bundler is working", done: "Bundled", ended: "Bundled", wrong: "The bundler has a problem" };
 
-function Bundler({ app: { bundler } }) {
+function Bundler({ app: { project: { bundler } } }) {
 	if (!bundler) return null;
 	return <details className={`bundler is-${bundler.state}`} key={bundler.state === "wrong" ? "wrong" : "other"} open={bundler.state === "wrong"}>
 		<summary>{BUNDLER[bundler.state]}<code>{bundler.command}</code></summary>

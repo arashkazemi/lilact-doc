@@ -107,6 +107,27 @@ const TESTS = {
 		await press("Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z", "Control+z");
 		await is(TEXT, "all is undone");
 	},
+	async "the caret stays where the last key has put it"(page) {
+		const { type, text } = await component(page);
+		await page.locator("em").click();
+		const wrong = [];
+		for (let i = 0; i < 10; i++) {
+			await page.keyboard.press("ArrowUp");
+			await page.evaluate(() => { // the page is drawn again between the key and the news about it, as by a mouse that is over another block now
+				const find = root => root.querySelector(".is-open .source-text") ?? [...root.querySelectorAll("*")].map(x => x.shadowRoot && find(x.shadowRoot)).find(Boolean);
+				document.addEventListener("keydown", event => { if (event.key === "End") setTimeout(() => { for (const x of find(document).getRootNode().querySelectorAll("[data-block]")) x.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true, pointerType: "mouse" })); }); }, { once: true });
+				document.addEventListener("selectionchange", event => event.stopImmediatePropagation(), { once: true, capture: true });
+			});
+			await page.keyboard.press("End");
+			await page.waitForTimeout(20);
+			await type("!"); // it is written where the caret is
+			if (!(await text()).startsWith("# The garden!\n")) wrong.push((await text()).split("\n")[0]);
+			await page.keyboard.press("Backspace");
+			await page.keyboard.press("ArrowDown");
+			await page.keyboard.press(i % 2 ? "Home" : "ArrowLeft");
+		}
+		assert.deepEqual(wrong, []);
+	},
 	async "the click finds its place, and the arrows go on"(page) {
 		const { type, press, is } = await component(page);
 		const box = await page.locator("em").boundingBox();
@@ -474,6 +495,21 @@ const TESTS = {
 			await page.getByText("Draw two buttons").waitFor();
 			await page.mouse.up();
 			await page.locator(".edit-box .source-text", { hasText: "Draw two buttons" }).waitFor();
+		});
+	},
+	async "--edit: another page is opened while this one is drawn again"(page) {
+		await withProject(async ({ begin, read, write }) => {
+			await page.goto(begin.replace("#", "start.html#"));
+			await page.locator(".edit-box .finished p").first().waitFor();
+			await page.evaluate(() => { const { fetch } = window; window.asked = 0; window.fetch = async (x, ...more) => { if (/start\.html/.test(x.url ?? x)) { window.asked++; await new Promise(resolve => setTimeout(resolve, 700)); } return fetch(x, ...more); }; });
+			const change = text => write("docs/01-start.md", `${read("docs/01-start.md")}\n${text}\n`);
+			change("One more.");
+			await until(() => page.evaluate(() => window.asked === 1), "it is drawn again");
+			await page.locator(".sidebar").getByText("Formulas", { exact: true }).click();
+			change("And another one."); // this one begins when the other page is about to be shown
+			await page.waitForURL(/math\.html$/);
+			await page.waitForTimeout(1800);
+			assert.equal(await page.locator("main h1").innerText(), "Formulas");
 		});
 	},
 	async "--edit: two projects at the same address"(page) {
@@ -924,7 +960,8 @@ export default () => {
 		await new Promise(resolve => provider.listen(0, resolve));
 		await withProject(async ({ url, token, read, write }) => {
 			const open = () => page.getByRole("button", { name: "Assistant", exact: true }).click(), ask = page.getByLabel("What should be written?"), waiting = page.locator(".proposal-list li");
-			const act = async (title, action) => { await page.locator(".proposal-list").getByText(title, { exact: true }).click(); await page.locator(".proposal").getByRole("button", { name: action, exact: true }).click(); };
+			const boxOf = title => page.getByRole("region", { name: `A proposal for ${title}`, exact: true }); // the one before can still be there, while it is written
+			const act = async (title, action) => { await page.locator(".proposal-list").getByText(title, { exact: true }).click(); await boxOf(title).getByRole("button", { name: action, exact: true }).click(); };
 			await page.goto(`${url}start.html#token=${token()}`);
 			await open();
 			await page.locator(".to-do").getByText("color has no description").waitFor();
@@ -967,9 +1004,20 @@ export default () => {
 			await act("First steps", "Accept");
 			await until(() => /Now draw a button[^]*## The end\n\nThat is all\.\n$/.test(read("docs/01-start.md")), "both changes are in the file");
 			const before = read("src/Button.tsx");
-			await act("Button", "Refuse");
+
+			// a page that is drawn again waits until the button of the mouse is released, otherwise the click would be lost
+			await page.locator(".proposal-list").getByText("Button", { exact: true }).click();
+			const refuse = boxOf("Button").getByRole("button", { name: "Refuse", exact: true });
+			await refuse.hover();
+			await page.mouse.down();
+			const drawn = page.waitForResponse(x => x.url().endsWith("/api/Button.html"));
+			write("src/Button.tsx", before.replace("export function Button", "export const more = 1;\n\nexport function Button"));
+			await drawn;
+			await page.waitForTimeout(400);
+			await page.mouse.up();
 			await page.locator(".proposal-list").waitFor({ state: "detached" });
-			assert.equal(read("src/Button.tsx"), before);
+			assert.match(read("src/Button.tsx"), /export const more = 1;/);
+			write("src/Button.tsx", before);
 
 			// it can be stopped, and closing the page ends it
 			is_slow = true;
@@ -998,13 +1046,13 @@ export default () => {
 			let login;
 			await page.route("https://openrouter.ai/**", async route => {
 				const request = route.request(), address = new URL(request.url());
-				if (address.pathname === "/auth") { login = Object.fromEntries(address.searchParams); return route.abort(); }
+				if (address.pathname === "/auth") { login = Object.fromEntries(address.searchParams); return route.fulfill({ contentType: "text/html", body: "<p>The page of OpenRouter" }); }
 				if (address.pathname.endsWith("/auth/keys")) { Object.assign(login, request.postDataJSON()); return route.fulfill({ json: { key: "own-key" }, headers: { "Access-Control-Allow-Origin": "*" } }); }
 				return route.fulfill({ json: { data: [{ id: "a/model" }] }, headers: { "Access-Control-Allow-Origin": "*" } });
 			});
 			await page.getByLabel("Model").fill("a/model");
 			await page.getByRole("button", { name: "Connect to OpenRouter" }).click();
-			await until(() => login, "it goes to OpenRouter");
+			await page.getByText("The page of OpenRouter").waitFor();
 			await page.goto(`${login.callback_url}?code=the-code`); // as OpenRouter does
 			await ask.waitFor().catch(async error => { throw new Error(`${error.message}\n${page.url()}\n${await page.locator("aside").allInnerTexts()}\n${await page.evaluate(() => JSON.stringify(sessionStorage))}`); });
 			assert.equal(page.url(), `${url}start.html`);

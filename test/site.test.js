@@ -155,6 +155,52 @@ test("own templates and styles", () => {
 	assert.throws(() => make(root), /Banner\.jsx, line 2/);
 });
 
+test("the address of the site", () => {
+	const root = folder({ "README.md": "# Hi", "docs/start.md": "# Start", "docs/guide/index.md": "# Guide", "docs/old.md": "---\nhidden: true\n---\n# Old", "package.json": { name: "hi" } });
+	const { files } = make(root, { url: "https://example.com/hi" }), canonical = x => files.get(x).match(/<link rel="canonical" href="([^"]*)"/)?.[1];
+	assert.equal(canonical("index.html"), "https://example.com/hi/");
+	assert.equal(canonical("start.html"), "https://example.com/hi/start.html");
+	assert.equal(canonical("guide/index.html"), "https://example.com/hi/guide/");
+	assert.deepEqual([...files.get("sitemap.xml").matchAll(/<loc>(.*?)<\/loc>/g)].map(x => x[1]).sort(), ["https://example.com/hi/", "https://example.com/hi/guide/", "https://example.com/hi/start.html"]);
+	assert.ok(!files.has("robots.txt"));
+	assert.match(make(root, { url: "https://hi.example.com/index.html" }).files.get("robots.txt"), /Sitemap: https:\/\/hi\.example\.com\/sitemap\.xml/);
+	assert.ok(!files.get("sw.js").includes("sitemap"));
+
+	const without = make(root).files;
+	assert.ok(!without.has("sitemap.xml") && !without.get("index.html").includes("canonical"));
+	assert.throws(() => make(root, { url: "example.com" }), /The option "url" should be the address/);
+	assert.match(make(folder({ "README.md": "# Hi", "typedoc.json": { hostedBaseUrl: "https://a.b/c/" } })).files.get("index.html"), /canonical" href="https:\/\/a\.b\/c\/"/);
+
+	// without a first page, index.html is a copy of another one
+	const code = make(folder({ "src/index.js": "/** One. */\nexport const one = 1;" }), { url: "https://a.b/" }).files;
+	assert.match(code.get("index.html"), /canonical" href="https:\/\/a\.b\/api\//);
+	assert.ok(!code.get("sitemap.xml").includes("<loc>https://a.b/</loc>"));
+});
+
+test("the pages as text", () => {
+	const root = folder({
+		"README.md": "# Hi\n\nSee [the start](docs/01-start.md#two), ![a picture](docs/a.png), [the code](src/index.ts), [more](https://example.com/a_(b)) and {@link add}.\n\n```md\n[the start](docs/01-start.md)\n```\n\nAlso `[x](docs/01-start.md)`.\n\n[start]: docs/01-start.md\n",
+		"docs/01-start.md": "---\ntitle: Start\ndescription: How to begin.\n---\nText, and [back](../README.md).", "docs/a.png": "x", "docs/hidden.md": "---\nhidden: true\n---\n# Secret", "CHANGES.md": "# Changes\n\n## 1.0",
+		"package.json": { name: "hi", description: "Says hi.", main: "src/index.ts" },
+		"src/index.ts": "/**\n * Adds `b` to `a`, see {@link Options}.\n *\n * # More\n *\n * @param a - The first one.\n * @returns The sum.\n * @example\n * add(1, 2)\n */\nexport function add(a: number, b = 1): number { return a + b; }\n/** What it takes. */\nexport interface Options { /** How it sounds. */ tone?: string }\n",
+	});
+	const { files } = make(root), home = files.get("index.html.md"), api = files.get("api/index.html.md") ?? files.get([...files.keys()].find(x => /^api\/.*\.html\.md$/.test(x)));
+	assert.match(home, /\[the start\]\(start\.html\.md#two\), !\[a picture\]\(assets\/files\/docs\/a\.png\)/);
+	assert.match(home, /\[more\]\(https:\/\/example\.com\/a_\(b\)\) and \[`add`\]\(api\/[\w-]+\.html\.md#add\)/);
+	assert.match(home, /```md\n\[the start\]\(docs\/01-start\.md\)\n```\n\nAlso `\[x\]\(docs\/01-start\.md\)`/, "a code stays as it is");
+	assert.match(home, /\[start\]: start\.html\.md/);
+	assert.match(files.get("start.html.md"), /^# Start\n\nText, and \[back\]\(index\.html\.md\)\.\n$/);
+	for (const x of [/## add\n\nfunction\n\n```ts\nadd\(a: number, b\?: number\): number\n```/, /Adds `b` to `a`, see \[`Options`\]\([^)]*#Options\)/, /\n### More\n/, /- `a: number` - The first one\./, /\*\*Returns\*\*\n\nThe sum\./, /\*\*Example\*\*\n\n```jsx\nadd\(1, 2\)\n```/, /- `tone\?: string` - How it sounds\./]) assert.match(api, x);
+	assert.match(files.get("index.html"), /<link rel="alternate" type="text\/markdown" href="index\.html\.md">/);
+
+	const list = files.get("llms.txt"), all = files.get("llms-full.txt");
+	assert.match(list, /^# Hi|^# hi\n\n> Says hi\.\n\n## Pages\n\n- \[Overview\]\(index\.html\.md\)\n- \[Start\]\(start\.html\.md\): How to begin\.\n\n## API\n\n- \[[^\]]+\]\([^)]+\): add, Options\n\n## Optional\n\n- \[Changes\]/);
+	assert.ok(!list.includes("Secret") && !all.includes("Secret") && !all.includes("# Changes") && all.includes("## add"));
+	assert.match(make(root, { url: "https://a.b/c" }).files.get("llms.txt"), /\[Start\]\(https:\/\/a\.b\/c\/start\.html\.md\)/);
+	const without = make(root, { llms: false }).files;
+	assert.ok(![...without.keys()].some(x => /\.md$|^llms/.test(x)) && !without.get("index.html").includes("text/markdown"));
+});
+
 test("the workflow for GitHub Pages", () => {
 	const root = folder({ ".git/HEAD": "ref: refs/heads/next", ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main", ".git/config": "[remote \"origin\"]\n\turl = git@github.com:Ann/petals.git", "README.md": "# Hi", "package.json": { devDependencies: { lilact: "1" } }, "package-lock.json": {} });
 	const given = { out: "public/docs", name: "Ann's: petals", search: false, editor: true };
@@ -162,13 +208,13 @@ test("the workflow for GitHub Pages", () => {
 	assert.deepEqual(about, { branch: "main", settings: "https://github.com/Ann/petals/settings/pages", address: "https://ann.github.io/petals/" });
 	const text = fs.readFileSync(file, "utf8");
 	assert.equal(path.relative(root, file), path.normalize(".github/workflows/docs.yml"));
-	for (const x of ["branches: [\"main\"]", "- run: npm ci\n", "- run: \"npx lilact-doc --out public/docs --name 'Ann'\\\\''s: petals' --no-search --editor\"\n", "path: public/docs\n"]) assert.ok(text.includes(x), x);
+	for (const x of ["branches: [\"main\"]", "- run: npm ci\n", "- run: \"npx lilact-doc --out public/docs --name 'Ann'\\\\''s: petals' --no-search --editor --url \\\"${{ steps.site.outputs.base_url }}\\\"\"\n", "path: public/docs\n"]) assert.ok(text.includes(x), x);
 	assert.throws(() => writeWorkflow(findProject(root), {}), /docs\.yml is already there/);
 
 	// a package in a larger repository, and a folder that has no package
 	const large = folder({ ".git/HEAD": "ref: refs/heads/trunk", "pnpm-lock.yaml": "", "packages/a/package.json": {}, "packages/a/README.md": "# A" });
 	const inner = fs.readFileSync(writeWorkflow(findProject(path.join(large, "packages/a"))).file, "utf8");
-	assert.match(inner, /branches: \["trunk"\][^]*- run: corepack enable && pnpm install --frozen-lockfile\n {6}- run: npx --yes lilact-doc@\d+\.\d+\n {8}working-directory: packages\/a\n[^]*path: packages\/a\/site\n/);
+	assert.match(inner, /branches: \["trunk"\][^]*- run: corepack enable && pnpm install --frozen-lockfile\n {6}- run: "npx --yes lilact-doc@\d+\.\d+ --url \\"\$\{\{ steps\.site\.outputs\.base_url \}\}\\""\n {8}working-directory: packages\/a\n[^]*path: packages\/a\/site\n/);
 	const texts = folder({ ".git/HEAD": "", "README.md": "# A" });
 	assert.ok(!fs.readFileSync(writeWorkflow(findProject(texts)).file, "utf8").includes("install"));
 });

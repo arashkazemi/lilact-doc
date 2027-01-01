@@ -566,6 +566,34 @@ It writes the workflow `.github/workflows/docs.yml`, that makes the site again a
 
 Nothing of the site has to be in the repository, so `site` can be in your `.gitignore`. The workflow installs the packages of the project by npm, pnpm or yarn, as its lock file tells, and it also works for a package in a folder of a larger repository. The options that you give in the command, like `--out` or `--editor`, are given there too. The file is yours: if the documentation needs something that is built first, add that step to it. An existing file is never replaced.
 
+### For search engines
+
+Tell where the site will be, and it can be found better:
+
+```json
+{ "url": "https://example.com/docs/" }
+```
+
+Then it has a `sitemap.xml` with all the pages that are in the index, and each page tells its own address, its *canonical* one, so a copy or another spelling of it isn't counted as another page. `--url` is the same in the command. The workflow of `--github` does it by itself, also if you have a domain of your own there. Without an address, none of this is in the site.
+
+At the beginning of a host, like `https://docs.example.com/`, there is also a `robots.txt`. Search engines don't look for it anywhere else, so for a site like `https://<you>.github.io/<repository>/`, give them the address of the `sitemap.xml` yourself, for example in the Google Search Console.
+
+The description of a page is the one between its first `---` lines, or its first sentence.
+
+### For AI tools
+
+Many people ask an assistant about a library, and it understands a text better than a page with menus and scripts. So everything is also there as Markdown:
+
+| | |
+|---|---|
+| `start.html.md` | The text of `start.html`. Each page has one beside it, and tells about it in its `<head>` |
+| `llms.txt` | A list of all the pages, with one sentence about each, as in [llmstxt.org](https://llmstxt.org) |
+| `llms-full.txt` | Everything together, without the lists of changes |
+
+The pages of the code have the names, the types, the descriptions and the examples. The links lead from one text to the other. To ask an assistant about your package, give it the address of `llms-full.txt`.
+
+What is hidden from the index isn't in the lists. To leave all of them out, use `"llms": false` or `--no-llms`.
+
 ## Options
 
 All of them can be left out. They are in `lilact-doc.json`, and the ones that are marked with ● can also be given in the command, like `--out docs` or `--no-search`.
@@ -585,6 +613,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `customCss` | | More styles | |
 | `icon` | ● | An SVG | the one of the theme |
 | `links` | | Links for the header, like `{ "Blog": "https://…" }` | |
+| `url` | ● | [Where the site will be](#for-search-engines), like `https://example.com/docs/` | no `sitemap.xml` |
 | `lang` | | The language of the texts, like `"de"` | `"en"` |
 | `head` | | HTML for the head of every page | |
 | `repository` | | Its address, or `false` for no links to it | from `package.json` or `.git` |
@@ -595,6 +624,7 @@ All of them can be left out. They are in `lilact-doc.json`, and the ones that ar
 | `code` | ● | Whether the code is read | `true` |
 | `math` | ● | Whether `$` begins a formula | `true` |
 | `search` | ● | The search | `true` |
+| `llms` | ● | [The pages as Markdown, and `llms.txt`](#for-ai-tools) | `true` |
 | `live` | ● | The live examples | `true` |
 | `pwa` | ● | Reading without a connection | `true` |
 | `editor` | ● | [Editing the published site](#an-editor-in-the-published-site). `--edit` doesn't need it | `false` |
@@ -606,7 +636,7 @@ The command also has `--config <file>`, `--port <number>` for `--watch` and `--e
 
 ### Coming from typedoc
 
-Your comments work as they are. If there is a `typedoc.json`, or `typedocOptions` in `tsconfig.json`, it is used, and you have nothing to change. These options are understood: `entryPoints`, `entryPointStrategy` (`expand`), `out`, `name`, `readme`, `projectDocuments`, `exclude`, `excludeNotDocumented`, `customCss`, `favicon`, `navigationLinks`, `gitRevision`, `sourceLinkTemplate`, `disableSources`, `includeVersion` and `sort`. The others have no effect.
+Your comments work as they are. If there is a `typedoc.json`, or `typedocOptions` in `tsconfig.json`, it is used, and you have nothing to change. These options are understood: `entryPoints`, `entryPointStrategy` (`expand`), `out`, `name`, `readme`, `projectDocuments`, `exclude`, `excludeNotDocumented`, `customCss`, `favicon`, `hostedBaseUrl`, `navigationLinks`, `gitRevision`, `sourceLinkTemplate`, `disableSources`, `includeVersion` and `sort`. The others have no effect.
 
 The most important difference is that lilact-doc reads the types as they are written, and doesn't run the TypeScript compiler. This makes it fast, and it also works for JavaScript and for code that has errors. But it can't show a type that nobody has written: if a function has no return type, there is none in its documentation.
 

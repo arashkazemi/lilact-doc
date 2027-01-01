@@ -105,9 +105,12 @@ export function Source(props) {
 	useLayoutEffect(() => {
 		const element = ref.current, now = state.current;
 		if (now.is_composing) return;
-		if (now.html !== html || now.is_dirty) { element.innerHTML = html; now.html = html; now.is_dirty = false; }
+		const is_same = now.html === html && !now.is_dirty, { at } = now;
+		if (!is_same) { element.innerHTML = html; now.html = html; now.is_dirty = false; }
+		now.at = selection;
 		if (!selection || document.activeElement?.matches("[data-keep-open] :is(input, textarea)")) return; // someone writes at the side
 		if (element.getRootNode().activeElement !== element) element.focus({ preventScroll: true });
+		else if (is_same && at?.[0] === selection[0] && at[1] === selection[1]) return; // the caret can be newer, and the news about it are on their way
 		const current = readSelection(element);
 		if (current?.[0] === selection[0] && current[1] === selection[1]) return;
 		writeSelection(element, ...selection);

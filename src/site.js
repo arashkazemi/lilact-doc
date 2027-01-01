@@ -9,6 +9,7 @@ import { highlight } from "./highlight.js";
 import { drawMath as drawWithKaTeX } from "./math.js";
 import { parseInline, plainText } from "./markdown.js";
 import { searchItems } from "./search.js";
+import { drawTexts, textHref } from "./text.js";
 
 const Site = Lilact.createContext(null);
 
@@ -141,11 +142,12 @@ export function drawSite(doc, { theme = () => {}, base }, options = {}) {
 	const drawer = makeDrawer(doc, { theme, base }, options, (path, root) => { assets.add(path); return `${root}assets/files/${encodeURI(path)}`; });
 	const { templates, siteOf, drawIn } = drawer;
 	const h = Lilact.createElement;
+	const site_url = addressOf(options.url), has_texts = options.llms !== false;
 	let has_math = false, is_live = false;
 
 	const places = [...doc.pages.filter(x => !x.front.hidden), ...doc.modules.map(x => ({ href: x.href, label: x.name }))];
 
-	function drawPage({ href, title, summary, label, content, editPath, ids = [] }) {
+	function drawPage({ href, title, summary, label, content, editPath, ids = [], has_text = true }) {
 		const site = siteOf({ href, slugs: new Map(ids.map(x => [x.toLowerCase(), 1])), label });
 		const { page, root } = site;
 
@@ -168,7 +170,11 @@ export function drawSite(doc, { theme = () => {}, base }, options = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>${escapeText(full_title)}</title>
 ${text ? `<meta name="description" content="${escapeAttribute(text)}">\n` : ""}<meta property="og:title" content="${escapeAttribute(full_title)}">
-<meta name="generator" content="lilact-doc">
+${text ? `<meta property="og:description" content="${escapeAttribute(text)}">\n` : ""}<meta property="og:site_name" content="${escapeAttribute(doc.name)}">
+${site_url ? `<meta property="og:type" content="website">
+<meta property="og:url" content="${escapeAttribute(site_url + shortHref(href))}">
+<link rel="canonical" href="${escapeAttribute(site_url + shortHref(href))}">
+` : ""}${has_texts && has_text ? `<link rel="alternate" type="text/markdown" href="${root}${encodeURI(textHref(href))}">\n` : ""}<meta name="generator" content="lilact-doc">
 <script>try{const t=localStorage.getItem("lilact-doc-theme");if(t)document.documentElement.dataset.theme=t}catch{}</script>
 <link rel="icon" href="${root}assets/icon.svg">
 ${options.pwa !== false ? `<link rel="manifest" href="${root}manifest.webmanifest">\n` : ""}${page.has_math ? `<link rel="stylesheet" href="${root}assets/katex/katex.min.css">\n` : ""}<link rel="stylesheet" href="${root}assets/style.css">
@@ -188,7 +194,7 @@ ${body}
 	];
 	for (const x of doc.pages) drawPage({ href: x.href, title: x.is_home ? doc.name : x.title, summary: x.is_home && !x.front.description && doc.description || x.summary, label: x.label, content: [MarkdownPage, { page: x }], editPath: x.path });
 	for (const x of doc.modules) drawPage({ href: x.href, title: x.name, summary: x.document.blocks.length ? textOfBlocks(x.document) : x.entries.map(y => y.name).join(", "), label: x.name, content: [templates.Module, { module: x }], ids: x.entries.map(y => y.id) });
-	if (doc.modules.some(x => x.entries.length)) drawPage({ href: "api/index.html", title: "Index", label: "Index", content: [templates.Index, {}] });
+	if (doc.modules.some(x => x.entries.length)) drawPage({ href: "api/index.html", title: "Index", label: "Index", content: [templates.Index, {}], has_text: false });
 
 	if (!files.has("index.html")) { // there is no page to begin with
 		const first = doc.modules[0]?.href ?? doc.pages[0]?.href;
@@ -196,9 +202,23 @@ ${body}
 	}
 
 	if (options.search !== false) files.set("assets/search-items.js", `window.lilactDocItems=${JSON.stringify(searchItems(doc, { headingsOf, textOfBlocks })).replace(/</g, "\\u003c")}`);
+	if (site_url) {
+		const pages = [...files.keys()].filter(x => x.endsWith(".html") && !doc.pages.some(y => y.href === x && y.front.hidden) && (x !== "index.html" || doc.pages.some(y => y.is_home)));
+		files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map(x => `<url><loc>${escapeText(site_url + shortHref(x))}</loc></url>\n`).join("")}</urlset>\n`);
+		if (new URL(site_url).pathname === "/") files.set("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${site_url}sitemap.xml\n`); // it is only read at the beginning of a host
+	}
+	if (has_texts) for (const [name, x] of drawTexts(doc, { url: site_url, isAsset: x => assets.has(x) })) files.set(name, x);
 	files.set("assets/style.css", [base("style.css"), theme("style.css")].filter(Boolean).join("\n\n"));
 	return { files, assets, has_math, is_live };
 }
+
+// The address of the site, with a slash at its end
+function addressOf(url) {
+	if (!url) return;
+	if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new Error(`The option "url" should be the address of the site, like https://example.com/docs/. It is ${JSON.stringify(url)}.`);
+	return new URL(url).href.replace(/[?#].*$/, "").replace(/(?:index\.html)?$/, "").replace(/\/*$/, "/");
+}
+const shortHref = href => encodeURI(href.replace(/(^|\/)index\.html$/, "$1"));
 
 /** The files that make the site an app: it can be installed, and be read without a connection. */
 export function drawApp(doc, paths, version, options = {}) {
@@ -210,7 +230,7 @@ export function drawApp(doc, paths, version, options = {}) {
 		["manifest.webmanifest", JSON.stringify(manifest, null, 2)],
 		["sw.js", `// Keeps the site for reading it without a connection. It is made by lilact-doc.
 const NAME = ${JSON.stringify(`lilact-doc:${doc.name}:`)}, VERSION = NAME + ${JSON.stringify(version)}, EDITS = "lilact-doc-edits:" + registration.scope;
-const FILES = ${JSON.stringify(paths.filter(x => x !== "sw.js").map(encodeURI))};
+const FILES = ${JSON.stringify(paths.filter(x => x !== "sw.js" && !/\.html\.md$|^(?:llms|llms-full|robots)\.txt$|^sitemap\.xml$/.test(x)).map(encodeURI))};
 
 addEventListener("install", event => event.waitUntil(caches.open(VERSION).then(cache => Promise.all(FILES.map(x => cache.add(new Request(x, { cache: "reload" })).catch(() => {})))).then(() => skipWaiting())));
 addEventListener("activate", event => event.waitUntil(caches.keys().then(names => Promise.all(names.filter(x => x.startsWith(NAME) && x !== VERSION).map(x => caches.delete(x)))).then(() => clients.claim())));

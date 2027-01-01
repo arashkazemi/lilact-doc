@@ -25,8 +25,8 @@ export function parseJSON(text) {
 }
 const readJSON = file => { try { return parseJSON(fs.readFileSync(file, "utf8")); } catch (error) { if (isFile(file)) throw new Error(`${path.basename(file)} can't be read: ${error.message}`); } };
 
-const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, pwa: true, live: true, editor: false };
-const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search pwa live libraries bundler app $schema".split(" ");
+const DEFAULTS = { out: "site", theme: "doc-theme", code: true, math: true, search: true, llms: true, pwa: true, live: true, editor: false };
+const KNOWN = "out editor assistant name description entryPoints entryPointStrategy readme pages projectDocuments exclude excludeNotDocumented sort theme customCss icon favicon head lang links navigationLinks repository gitRevision sourceLinkTemplate disableSources editLinks includeVersion code math search llms url pwa live libraries bundler app $schema".split(" ");
 const CONFIGS = ["lilact-doc.json", "typedoc.json", "typedoc.jsonc", ".config/typedoc.json"];
 
 /** The options of a folder: the ones that are given, then the ones of its files, then what is found. */
@@ -40,7 +40,7 @@ export function findProject(folder, given = {}) {
 	const pkg = readJSON(path.join(root, "package.json")) ?? {};
 	const strange = config_file && !/typedoc/.test(config_file) ? Object.keys(config).filter(x => !KNOWN.includes(x)) : [];
 	if (strange.length) throw new Error(`${path.basename(config_file)} has ${strange.map(x => `"${x}"`).join(", ")}, that ${strange.length > 1 ? "are" : "is"} not known. These can be used: ${KNOWN.slice(0, -1).join(", ")}.`);
-	const options = { ...DEFAULTS, icon: config.favicon, links: config.navigationLinks, ...config, ...given };
+	const options = { ...DEFAULTS, icon: config.favicon, url: config.hostedBaseUrl, links: config.navigationLinks, ...config, ...given };
 
 	const out = path.resolve(root, options.out);
 	const listed = listFiles(root, out, options.exclude);

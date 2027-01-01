@@ -1,5 +1,17 @@
 # Changes
 
+## 0.4.0
+
+- **[For search engines](README.md#for-search-engines):** with the address of the site, in the option `url` or by `--url`, there is a `sitemap.xml`, and each page has its canonical address. The links that are shared also show the description of the page. The workflow of `--github` tells the address by itself. If you have an older one, remove it and run the command again.
+- **[For AI tools](README.md#for-ai-tools):** each page is also there as Markdown, with a list of them in `llms.txt`, and all of them together in `llms-full.txt`. `llms: false` leaves them out.
+- If the page is drawn again just after the caret was moved by a key, the caret stays at its new place. In rare cases, the next letter was written where it was before.
+- The editor is made of smaller parts inside. Nothing of its use is changed.
+
+## 0.3.11
+
+- A click isn't lost anymore if the page is drawn again while the button of the mouse is pressed. In `--edit`, *Accept* and *Refuse* of a proposal, the links and the menus could need a second click when a file was changed at that moment.
+- The proposals that wait in a page stay as they are when the assistant makes another one.
+
 ## 0.3.10
 
 - **`npx lilact-doc --github`** writes a workflow that puts the site on GitHub Pages after every push. See [Publishing it](README.md#publishing-it).

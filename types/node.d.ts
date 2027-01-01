@@ -16,6 +16,8 @@ export interface Options {
 	theme?: string;
 	customCss?: string | string[];
 	icon?: string;
+	/** The address of the site. With it, the site has a `sitemap.xml`, and each page its canonical address. */
+	url?: string;
 	head?: string;
 	lang?: string;
 	links?: Record<string, string>;
@@ -28,6 +30,8 @@ export interface Options {
 	code?: boolean;
 	math?: boolean;
 	search?: boolean;
+	/** The pages as Markdown too, with a list of them in `llms.txt`. */
+	llms?: boolean;
 	pwa?: boolean;
 	live?: boolean;
 	editor?: boolean;

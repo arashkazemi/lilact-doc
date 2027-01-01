@@ -483,7 +483,6 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 	/* What is shown */
 	const SourceOf = () => {
 		const { value, selection } = active, { block } = kind;
-		const input = (value, a = value.length, b = a) => editor.input(value, a, b);
 		if (is_table) return <Table key={active.id} source={value} first={first_cell.current} math={options.math} onInput={x => { editor.input(x); }} onLeave={leave} onKeyDown={press} onUndo={is_redo => { is_redo ? editor.redo() : editor.undo(); }}/>;
 
 		const is_mono = ["code", "math", "html", "table"].includes(kind.kind);
