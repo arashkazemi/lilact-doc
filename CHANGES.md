@@ -1,5 +1,13 @@
 # Changes
 
+## 0.4.1
+
+- **Live examples with a click:** in `--edit`, an open code in JSX or TypeScript has the button *Live*, that lets it run in the page, or makes it a usual code again. *Live example* is also right after *Code* in the menu of `/`, and in *Turn into*, where it was missing. A new one takes the language of the other examples in the text.
+- The button *App* / *Docs* is at the left of the top bar, beside the name and the version, and the search is in the center. If you have a `Header.jsx` of your own, its search stays where it is.
+- The dialogs and the search come up smoothly, and the menus and the lists open from where they belong to. Who has asked the system for less motion sees none of it.
+- Turning a code into a code doesn't remove the signs at the beginning of its lines anymore, like the `#` of a comment.
+- `npm run try`, for working on lilact-doc itself: its copy of the sample project follows the original. What you have changed in it stays.
+
 ## 0.4.0
 
 - **[For search engines](README.md#for-search-engines):** with the address of the site, in the option `url` or by `--url`, there is a `sitemap.xml`, and each page has its canonical address. The links that are shared also show the description of the page. The workflow of `--github` tells the address by itself. If you have an older one, remove it and run the command again.

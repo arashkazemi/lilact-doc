@@ -108,6 +108,8 @@ function apartFrom(before, source, after, options) {
 
 let count = 0;
 
+const FENCE = /^( {0,3}(?:`{3,}|~{3,}))([^\n]*)/;
+
 export class Editor {
 	#listeners = new Set;
 	#past = [];
@@ -641,6 +643,8 @@ export class Editor {
 	/** Makes another kind of block from the open one: "paragraph", "heading 2", "list", "numbers", "tasks", "quote", "code"… */
 	turnInto(kind) {
 		if (!this.active) return;
+		const { is_live } = this;
+		if (is_live !== undefined && ["code", "live"].includes(kind)) { if (is_live === (kind === "code")) this.setLive(!is_live); return; }
 		const { value, selection: [a] } = this.active;
 		const plain = value.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n([^]*?)\n?(?:\1[ \t]*)?$/, "$2").split("\n").map(x => x.replace(/^\s*(?:#{1,6}[ \t]+|>[ \t]?(?:\[!\w+\][ \t]*)?|(?:[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)/, "")).filter((x, i, list) => x || i && i < list.length - 1);
 		const [name, level] = kind.split(" ");
@@ -650,10 +654,29 @@ export class Editor {
 			: name === "tasks" ? plain.map(x => `- [ ] ${x}`).join("\n")
 			: name === "quote" ? plain.map(x => `> ${x}`).join("\n")
 			: name === "note" ? `> [!${(level ?? "note").toUpperCase()}]\n${(plain.length ? plain : [""]).map(x => `> ${x}`).join("\n")}`
+			: name === "live" ? `\`\`\`${this.liveLanguage} live\n${plain.join("\n")}\n\`\`\``
 			: name === "code" ? `\`\`\`${level ?? ""}\n${plain.join("\n")}\n\`\`\`` : plain.join("\n");
-		const from_end = name === "code" ? 4 : 0;
+		const from_end = name === "code" || name === "live" ? 4 : 0;
 		this.input(next || (name === "list" ? "- " : name === "numbers" ? "1. " : name === "tasks" ? "- [ ] " : name === "quote" ? "> " : ""), Math.max(0, (next || "1. ").length - (from_end || Math.max(0, value.length - a))));
 	}
+
+	/** Whether the open code runs in the page. It is undefined if it isn't a code, or is in a language that can't. */
+	get is_live() {
+		const [, , info] = this.active?.value.match(FENCE) ?? [];
+		if (info === undefined || !/^(?:[jt]sx?|javascript|typescript)?(?:\s|$)/.test(info)) return;
+		return /\slive\b/.test(info);
+	}
+
+	/** Makes the open code a live example, or a usual code again. */
+	setLive(is_live) {
+		const { value, selection } = this.active;
+		const next = value.replace(FENCE, (_, fence, info) => fence + (is_live ? `${info.trim() || this.liveLanguage} live` : info.replace(/\s+(?:live|fixed|hide)\b/g, "")));
+		const first = value.search(/\n|$/), moved = next.length - value.length;
+		this.input(next, ...selection.map(x => x > first ? x + moved : Math.min(x, next.search(/\n|$/))));
+	}
+
+	// The one of the other examples in the text
+	get liveLanguage() { return this.source.match(/^ {0,3}(?:`{3,}|~{3,})[jt]sx\b/gm)?.at(-1).slice(-3) ?? "jsx"; }
 
 	/** The lines between `---` at the beginning, as an object. */
 	get properties() {

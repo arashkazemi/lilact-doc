@@ -521,6 +521,7 @@ export function Surface({ editor, draw, drawMath, is_fixed = false, onAddFile, o
 			const element = <div key={x.id} data-block={x.id} id={is_open ? id : undefined} className={name}>
 				{is_open ? SourceOf() : <Finished html={html} onDrawn={onDrawn}/>}
 				{has_handle && Handle(x)}
+				{is_open && kind.kind === "code" && editor.is_live !== undefined && <Tool className="live-switch" icon="live" label={editor.is_live ? "Show it as a usual code" : "Run it in the page, as a live example"} aria-pressed={editor.is_live} onClick={() => editor.setLive(!editor.is_live)}>Live</Tool>}
 			</div>;
 			if (is_open || has_handle) elements.current.delete(x.id); else elements.current.set(x.id, { html, name, element });
 			return element;

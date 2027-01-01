@@ -366,7 +366,7 @@ The formulas are drawn while the site is made, so the readers get no script for 
 
 ### Live examples
 
-Add `live` to a code, and it runs in the page:
+Add `live` to a code, and it runs in the page. In the [editor](#writing-in-the-browser), the button *Live* in the corner of a code does this:
 
 ````md
 ```tsx live

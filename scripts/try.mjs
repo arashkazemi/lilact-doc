@@ -1,5 +1,6 @@
 /* Opens the project of the tests for writing, in a copy, so nothing here is changed: npm run try [-- <options of lilact-doc>] */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,25 @@ const folder = path.join(os.tmpdir(), "lilact-doc-try");
 const run = (...args) => spawnSync(process.execPath, args, { stdio: "inherit" }).status;
 
 if (run(path.join(root, "scripts/build.mjs"))) process.exit(1);
-if (!fs.existsSync(folder)) fs.cpSync(path.join(root, "test/project"), folder, { recursive: true });
+
+// The copy stays from one time to the next. What you haven't changed in it follows the project of the tests, by the list of what was copied.
+const source = path.join(root, "test/project"), mark = path.join(folder, ".copied.json");
+const hashOf = file => fs.existsSync(file) ? createHash("sha256").update(fs.readFileSync(file)).digest("hex") : undefined;
+if (fs.existsSync(folder) && !fs.existsSync(mark)) { // it is made before there was a list
+	const older = `${folder}-${Date.now()}`;
+	fs.renameSync(folder, older);
+	console.log(`The project is copied anew. The one of an older version is now in ${older}.`);
+}
+const copied = fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark, "utf8")) : {};
+const names = fs.readdirSync(source, { recursive: true }).filter(x => fs.statSync(path.join(source, x)).isFile());
+for (const name of new Set([...Object.keys(copied), ...names])) {
+	const file = path.join(folder, name), next = hashOf(path.join(source, name));
+	if (next === copied[name] || hashOf(file) !== copied[name]) continue; // nothing is new, or you have changed it
+	if (next) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.copyFileSync(path.join(source, name), file); copied[name] = next; }
+	else { fs.rmSync(file, { force: true }); delete copied[name]; }
+}
+fs.writeFileSync(mark, JSON.stringify(copied, null, 2));
+
 // Something for the button "App", that is bundled by the script "watch"
 const APP = {
 	"app/App.tsx": `import { createRoot, useState } from "lilact";

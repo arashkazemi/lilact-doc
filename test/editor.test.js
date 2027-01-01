@@ -114,6 +114,20 @@ test("marks and kinds", () => {
 	assert.equal(turn("## a", "note tip"), "> [!TIP]\n> a");
 	assert.equal(turn("a", "code js"), "```js\na\n```");
 	assert.equal(turn("```js\na\n```", "paragraph"), "a");
+	assert.equal(turn("a", "live"), "```jsx live\na\n```");
+	assert.equal(turn("```\n# a\n- b\n```", "live"), "```jsx live\n# a\n- b\n```");
+	assert.equal(turn("```tsx title=x\na\n```", "live"), "```tsx title=x live\na\n```");
+	assert.equal(turn("```jsx live hide\n# a\n```", "code"), "```jsx\n# a\n```");
+	assert.equal(turn("```jsx live\na\n```", "live"), "```jsx live\na\n```");
+	const live = select("```tsx\nab\n```", 8, 8);
+	live.setLive(true);
+	assert.deepEqual([live.active.value, live.active.selection], ["```tsx live\nab\n```", [13, 13]]);
+	assert.equal(live.is_live, true);
+	assert.equal(select("```bash\na\n```", 0, 0).is_live, undefined);
+	const other = new Editor("```tsx\na\n```\n\nb");
+	other.open(other.chunks[1].id, 0);
+	other.turnInto("live");
+	assert.match(other.source, /```tsx live\nb\n```$/);
 });
 
 test("adding, moving and removing", () => {

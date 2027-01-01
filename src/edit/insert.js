@@ -17,10 +17,10 @@ export const KINDS_OF_BLOCKS = [
 	{ id: "note warning", title: "Warning", icon: "note", words: "callout" },
 	{ id: "note caution", title: "Caution", icon: "note", words: "callout danger" },
 	{ id: "code", title: "Code", icon: "code", hint: "```" },
+	{ id: "live", title: "Live example", icon: "live", hint: "```jsx live", words: "code component run tsx" },
 ];
 
 export const TEMPLATES = [
-	{ id: "live", title: "Live example", icon: "live", hint: "```jsx live", words: "component run", text: "```jsx live\n|\n```" },
 	{ id: "table", title: "Table", icon: "table", hint: "|", text: "|     |     |\n| --- | --- |\n|     |     |" },
 	{ id: "formula", title: "Formula", icon: "formula", hint: "$$", words: "math katex latex equation", text: "$$\n|\n$$" },
 	{ id: "picture", title: "Picture", icon: "picture", hint: "![", words: "image photo", is_file: true },

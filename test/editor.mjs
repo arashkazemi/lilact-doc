@@ -372,6 +372,36 @@ const TESTS = {
 			await page.getByRole("heading", { name: "Formulas" }).waitFor();
 		});
 	},
+	async "--edit: a code becomes a live example"(page) {
+		await withProject(async ({ begin, read, write }) => {
+			const own = text => () => read("docs/01-start.md").includes(text);
+			write("docs/01-start.md", "# Start\n\nText.\n\n```tsx\nexport default () => <b>one</b>;\n```\n\n```bash\nnpm i\n```\n");
+			await page.goto(begin.replace("#", "start.html#"));
+			const live = page.locator(".live-switch");
+			await page.locator(".edit-box .finished", { hasText: "export default" }).click();
+			await live.click();
+			assert.equal(await live.getAttribute("aria-pressed"), "true");
+			await page.keyboard.press("Control+End");
+			await page.locator(".edit-box p", { hasText: "Text." }).click();
+			await live.waitFor({ state: "detached" });
+			await until(own("```tsx live\nexport"), "it isn't in the file");
+
+			// a new one, by the menu
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("/live");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("<i>two</i>");
+			await until(own("```tsx live\n<i>two</i>\n```"), "it isn't in the file");
+			await live.click();
+			await until(own("```tsx\n<i>two</i>\n```"), "it isn't in the file");
+
+			await page.locator(".edit-box .finished", { hasText: "npm i" }).click();
+			await page.locator(".edit-box .source-text", { hasText: "npm i" }).waitFor();
+			assert.equal(await live.count(), 0);
+			await page.frameLocator(".edit-box [data-live] iframe").getByText("one").waitFor();
+		});
+	},
 	async "--edit: the comments of the code"(page) {
 		await withProject(async ({ url, token, read, write }) => {
 			const before = read("src/Button.tsx");

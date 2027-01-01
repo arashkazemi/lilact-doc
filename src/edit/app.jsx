@@ -406,8 +406,10 @@ export async function startEditing({ kind, token, is_asked }) {
 	await app.open({ kind, token });
 	const tools = Object.assign(document.createElement("div"), { className: "edit-tools" }), place = $(".top .tools") ?? $("header");
 	(place ?? document.body).prepend(tools);
+	const beside = Object.assign(document.createElement("div"), { className: "edit-beside" }), brand = $(".top .brand");
+	if (brand) brand.after(beside); else tools.before(beside); // a header of one's own can be without it
 	const dialogs = document.body.appendChild(document.createElement("div"));
-	Lilact.createRoot(tools).render(<Tools app={app}/>);
+	Lilact.createRoot(tools).render(<Tools app={app} beside={beside}/>);
 	Lilact.createRoot(dialogs).render(<Dialogs app={app}/>);
 
 	let mode, has_panel;

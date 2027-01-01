@@ -5,14 +5,18 @@ import { Icon } from "./icons.jsx";
 import { Menu } from "./Menu.jsx";
 import { html } from "./page.js";
 
-const { useState, useSyncExternalStore } = Lilact;
+const { createPortal, useState, useSyncExternalStore } = Lilact;
 
 /** What is said about the changes. */
 export const STATES = {
 	saved: ["Saved"], saving: ["Saving"], kept: ["Kept in this browser"], away: ["Kept here until the server is back"], conflict: ["Changed at two places"], refused: ["Not saved"], locked: ["Not saved, as the token is needed"],
 };
 
-export function Tools({ app }) {
+/** Goes to the app, and back. It is beside the name of the package. */
+const AppToggle = ({ app }) => <button type="button" className="edit-toggle app-toggle" data-keep-open title={app.project.is_app ? "Show the documentation" : "Show the page of the project itself"} onClick={() => app.project.setApp(!app.project.is_app)}>{app.project.is_app ? "Docs" : "App"}</button>;
+
+/** `beside` is the element for what is beside the name. */
+export function Tools({ app, beside }) {
 	useSyncExternalStore(app.subscribe, () => app.version, () => app.version);
 	const { files, is_editing, kind } = app, [menu, setMenu] = useState();
 	const own_state = files.state === "saved" && files.shown.size && files.place?.kind !== "folder" ? "kept" : files.state;
@@ -39,7 +43,7 @@ export function Tools({ app }) {
 	return <>
 		<button type="button" className={`edit-state${has_problem ? " is-problem" : ""}`} data-keep-open hidden={!say} onClick={() => app.set({ dialog: own_state === "conflict" ? "conflict" : own_state === "locked" ? "token" : "state" })} aria-live="polite">{say}</button>
 		<button type="button" className="edit-toggle" data-keep-open aria-pressed={is_editing} onClick={() => app.setEditing(!is_editing)}><Icon name={is_editing ? "done" : "pen"}/>{is_editing ? "Done" : "Edit"}</button>
-		{app.project.has_app && <button type="button" className="edit-toggle app-toggle" data-keep-open title={app.project.is_app ? "Show the documentation" : "Show the page of the project itself"} onClick={() => app.project.setApp(!app.project.is_app)}>{app.project.is_app ? "Docs" : "App"}</button>}
+		{app.project.has_app && createPortal(<AppToggle app={app}/>, beside)}
 		{app.project.has_files && <button type="button" className={`round files-button${app.project.build_problem || app.project.bundler?.state === "wrong" ? " is-wrong" : ""}`} data-keep-open aria-label="Files" title="The files of the project" aria-pressed={Boolean(app.project.has_code)} onClick={() => app.project.setCode(!app.project.has_code)}><Icon name="code"/></button>}
 		{app.options.assistant && <button type="button" className="round assistant-button" data-keep-open aria-label="Assistant" title="Assistant" aria-pressed={Boolean(app.has_panel)} onClick={() => app.setPanel(!app.has_panel)}><Icon name="assistant"/>{app.proposals.size > 0 && <small>{app.proposals.size}</small>}</button>}
 		<button type="button" className="round" data-keep-open aria-label="More" aria-haspopup="true" onClick={event => { const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect(); setChosen(0); setMenu({ left: right - 270, top, bottom }); }}><Dots/></button>
